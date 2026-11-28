@@ -20,6 +20,7 @@
 #include "types.hpp"
 #include "dependency_resolver.hpp"
 #include "patch_group.hpp"
+#include "autoload_blocks.hpp"
 
 namespace ncp::patch {
 
@@ -67,6 +68,20 @@ private:
 	// Data managed by this coordinator
 	std::unordered_map<Destination, u32> m_newcodeAddrForDest;
 	int m_arenalo;
+
+	// Where each autoload region's block goes, and the binary's autoload list
+	// as it was before this build added anything to it.
+	std::unordered_map<Destination, AutoloadBlocks::Slot> m_autoloadSlots;
+	std::vector<ArmBin::AutoLoadEntry> m_originalAutoloads;
+
+	// The blocks this build has added so far, to check new ones against.
+	struct PlacedBlock
+	{
+		std::string name;
+		u32 start;
+		u32 end;
+	};
+	std::vector<PlacedBlock> m_placedBlocks;
 
 	struct GroupEntry
 	{
@@ -169,6 +184,10 @@ private:
 	// Newcode destination handlers
 	void applyNewcodeToMainArm(Destination dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo, const PatchOperationContext& context);
 	void applyNewcodeToOverlay(Destination dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo, const PatchOperationContext& context);
+	void applyNewcodeToAutoload(Destination dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo, const PatchOperationContext& context);
+
+	// Works out where each autoload region's block goes, before linking.
+	void planAutoloadBlocks();
 	
 	// Overlay operation handlers
 	void handleAppendModeOverlay(Destination dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo,

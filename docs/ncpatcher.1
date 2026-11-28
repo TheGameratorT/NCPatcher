@@ -569,6 +569,45 @@ is not the archive
 and why a ROM that genuinely holds a directory named
 .B *_narc
 simply works. Only the outermost matching directory is read as an archive.
+.SH AUTOLOAD BLOCKS
+A region whose
+.B dest
+is
+.BI al NN\fR,
+.B itcm
+or
+.B dtcm
+adds a block to the binary's autoload list, which the startup code copies
+into place before
+.B main()
+runs.
+.BI al NN
+is entry
+.I NN
+of the list as the original ROM has it;
+.B itcm
+and
+.B dtcm
+name the ARM9's ITCM and DTCM entries. In
+.B append
+mode the block goes right after the entry's data and bss. In
+.B create
+mode it goes at
+.BR address ,
+and
+.I NN
+must be the next index after the list's last entry.
+.BR replace ,
+.B compress
+and
+.B overwrites
+are refused, and a
+.B dtcm
+region needs a
+.BR maxsize ,
+because the stacks share DTCM. A block that overlaps the game's own code
+or data is refused; one in main RAM past the 4 MiB a retail DS has, or above
+ArenaLo, is built with a warning.
 .SH RUNTIME MODULES
 A region whose
 .B dest

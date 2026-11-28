@@ -1,6 +1,8 @@
 #include "patch_maker.hpp"
 
 #include <algorithm>
+#include <map>
+#include <optional>
 #include <sstream>
 #include <cstring>
 
@@ -307,15 +309,24 @@ void PatchMaker::logLinkingSummary()
 		wroteMain = true;
 	}
 
+	std::size_t autoloadDests = 0;
 	for (const auto& [dest, info] : newcodeInfoForDest)
 	{
 		if (dest.isOverlay())
 			overlayDests++;
+		else if (dest.isAutoload())
+			autoloadDests++;
 	}
 	if (overlayDests != 0)
 	{
 		oss << (wroteMain ? ", " : "");
 		oss << overlayDests << " overlay newcode region" << (overlayDests == 1 ? "" : "s");
+		wroteMain = true;
+	}
+	if (autoloadDests != 0)
+	{
+		oss << (wroteMain ? ", " : "");
+		oss << autoloadDests << " autoload block" << (autoloadDests == 1 ? "" : "s");
 		wroteMain = true;
 	}
 
@@ -415,6 +426,118 @@ void PatchMaker::fetchNewcodeAddr()
 			}
 			}
 			m_newcodeAddrForDest[dest] = addr;
+		}
+	}
+
+	planAutoloadBlocks();
+}
+
+void PatchMaker::planAutoloadBlocks()
+{
+	namespace AB = AutoloadBlocks;
+
+	ArmBin* arm = getArm();
+	m_autoloadSlots.clear();
+	m_placedBlocks.clear();
+	m_originalAutoloads = arm->getAutoloadList();
+
+	std::vector<const BuildTarget::Region*> regions;
+	for (const BuildTarget::Region& region : m_target->regions)
+	{
+		if (region.destination.isAutoload())
+			regions.push_back(&region);
+	}
+	if (regions.empty())
+		return;
+
+	const std::optional<u32> dtcmBase = AB::findDtcmBase(*arm);
+	if (dtcmBase)
+	{
+		Log::FileOnly fileOnly;
+		Log::out << OINFO << "Found DTCM at: 0x" << std::uppercase << std::hex << *dtcmBase
+		         << std::dec << std::endl;
+	}
+
+	const u32 arenaLo = m_newcodeAddrForDest[Destination::main()];
+	const bool arenaInMainRam = arenaLo >= AB::MainRamStart && arenaLo < AB::MainRamStart + AB::MainRamSize;
+
+	std::map<std::size_t, Destination> extended;
+	std::vector<u32> created;
+
+	for (const BuildTarget::Region* region : regions)
+	{
+		const Destination dest = region->destination;
+		const bool append = region->mode == BuildTarget::Mode::Append;
+		const AB::Slot slot = AB::resolveSlot(*arm, dest, append, region->address, dtcmBase);
+
+		if (slot.entry)
+		{
+			const auto [it, inserted] = extended.emplace(*slot.entry, dest);
+			if (!inserted)
+			{
+				std::ostringstream oss;
+				oss << "Regions " << OSTR(it->second.name()) << " and " << OSTR(dest.name())
+				    << " both extend autoload entry " << OSTR("al" + std::to_string(*slot.entry)) << "."
+				    << OREASONNL "Put their code in one of them.";
+				throw ncp::exception(oss.str());
+			}
+		}
+		else
+		{
+			created.push_back(dest.index());
+		}
+
+		// A retail DS has 4 MiB of main RAM, and the 12 MiB after it repeat
+		// those 4 MiB. Where a block lands on a retail console is the address
+		// it repeats.
+		const bool inMainRam = slot.area.empty()
+			&& slot.address >= AB::MainRamStart && slot.address < AB::MainRamMirrorEnd;
+		if (inMainRam && arenaInMainRam)
+		{
+			const u32 retail = AB::MainRamStart | (slot.address & (AB::MainRamSize - 1));
+			const bool mirrored = retail != slot.address;
+
+			std::ostringstream oss;
+			oss << OWARN << "Autoload block " << OSTR(dest.name()) << " loads at "
+			    << OSTR(Util::intToAddr(int(slot.address), 8));
+			if (mirrored)
+			{
+				oss << ", past the 4 MiB of main RAM a retail DS has." << OREASONNL
+				    << "There it is a mirror of " << OSTR(Util::intToAddr(int(retail), 8));
+				if (retail < arenaLo)
+					oss << ", which is inside the game's own code and data";
+				else
+					oss << ", which is in the heap";
+				oss << ". It only works on hardware with more RAM, such as a debug unit.";
+			}
+			else if (retail >= arenaLo)
+			{
+				oss << ", above ArenaLo (" << OSTR(Util::intToAddr(int(arenaLo), 8)) << ")."
+				    << OREASONNL "That memory is the game's heap, and NCPatcher only moves ArenaLo "
+				    << "for the main region, so the game may hand it out and overwrite the block.";
+			}
+			if (mirrored || retail >= arenaLo)
+				Log::out << oss.str() << std::endl;
+		}
+
+		m_autoloadSlots[dest] = slot;
+		m_newcodeAddrForDest[dest] = slot.address;
+	}
+
+	// New blocks are named by the index they take, like created overlays,
+	// so they must follow on from the list the binary has.
+	std::sort(created.begin(), created.end());
+	for (std::size_t i = 0; i < created.size(); i++)
+	{
+		const std::size_t expected = m_originalAutoloads.size() + i;
+		if (created[i] != expected)
+		{
+			std::ostringstream oss;
+			oss << "Cannot create autoload block " << OSTR("al" + std::to_string(created[i]))
+			    << ": the next index is " << OSTR("al" + std::to_string(expected)) << "."
+			    << OREASONNL "This " << (arm->isArm9() ? "ARM9" : "ARM7") << " binary's autoload list has "
+			    << m_originalAutoloads.size() << " entries, and new blocks take the indices after them, in order.";
+			throw ncp::exception(oss.str());
 		}
 	}
 }
@@ -846,18 +969,115 @@ void PatchMaker::applyNewcodeToDestinations(const PatchOperationContext& context
 		destinations.push_back(dest);
 	std::sort(destinations.begin(), destinations.end());
 
+	// Main first, then the overlays, then the autoload blocks, which are
+	// checked against where the overlays ended up.
 	for (Destination dest : destinations)
 	{
 		const std::unique_ptr<NewcodeInfo>& newcodeInfo = context.newcodeInfoForDest->at(dest);
 		if (dest.isMain())
-		{
 			applyNewcodeToMainArm(dest, newcodeInfo, context);
-		}
+		else if (dest.isAutoload())
+			applyNewcodeToAutoload(dest, newcodeInfo, context);
 		else
-		{
 			applyNewcodeToOverlay(dest, newcodeInfo, context);
+	}
+
+	// The startup code reads each block's data out of the binary as loaded,
+	// and the new blocks are copied last, so one that loads over the binary
+	// would overwrite data still to be copied.
+	const ArmBin* arm = getArm();
+	const u32 imageStart = arm->getRamAddress();
+	const u32 imageEnd = imageStart + u32(arm->data().size());
+	for (const PlacedBlock& block : m_placedBlocks)
+	{
+		if (block.name != "main" && Util::overlaps(block.start, block.end, imageStart, imageEnd))
+		{
+			std::ostringstream oss;
+			oss << "Autoload block " << OSTR(block.name) << " at "
+			    << OSTR(Util::intToAddr(int(block.start), 8)) << " overlaps the "
+			    << (arm->isArm9() ? "ARM9" : "ARM7") << " binary, which is loaded at "
+			    << OSTR(Util::intToAddr(int(imageStart), 8)) << " to "
+			    << OSTR(Util::intToAddr(int(imageEnd), 8)) << ".";
+			throw ncp::exception(oss.str());
 		}
 	}
+}
+
+void PatchMaker::applyNewcodeToAutoload(Destination dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo, const PatchOperationContext& context)
+{
+	if (newcodeInfo->binSize + newcodeInfo->bssSize == 0)
+		return;
+
+	const BuildTarget::Region* region = m_target->getRegionByDestination(dest);
+	const AutoloadBlocks::Slot& slot = m_autoloadSlots.at(dest);
+	const std::string name = dest.name();
+
+	const u32 start = slot.address;
+	const u32 codeEnd = start + u32(newcodeInfo->binSize);
+	const u32 bssStart = newcodeInfo->bssAlign != 0
+		? ncp::rom::alignUp(codeEnd, u32(newcodeInfo->bssAlign)) : codeEnd;
+	const u32 end = bssStart + u32(newcodeInfo->bssSize);
+	const u32 total = end - start;
+
+	if (region != nullptr && total > u32(region->maxsize))
+	{
+		std::ostringstream oss;
+		oss << "Autoload block " << OSTR(name) << " needs " << total << " bytes, more than its "
+		    << OSTRa("maxsize") << " of " << region->maxsize << ".";
+		throw ncp::exception(oss.str());
+	}
+
+	if (slot.limit != 0 && end > slot.limit)
+	{
+		std::ostringstream oss;
+		oss << "Autoload block " << OSTR(name) << " needs " << total << " bytes, but only "
+		    << (slot.limit > start ? slot.limit - start : 0) << " are left in " << slot.area
+		    << " after " << OSTR(Util::intToAddr(int(start), 8)) << ".";
+		throw ncp::exception(oss.str());
+	}
+
+	auto fail = [&](const std::string& what, u32 otherStart, u32 otherEnd) {
+		std::ostringstream oss;
+		oss << "Autoload block " << OSTR(name) << " at " << OSTR(Util::intToAddr(int(start), 8))
+		    << " to " << OSTR(Util::intToAddr(int(end), 8)) << " overlaps " << what << ", at "
+		    << OSTR(Util::intToAddr(int(otherStart), 8)) << " to "
+		    << OSTR(Util::intToAddr(int(otherEnd), 8)) << ".";
+		throw ncp::exception(oss.str());
+	};
+
+	for (std::size_t i = 0; i < m_originalAutoloads.size(); i++)
+	{
+		const ArmBin::AutoLoadEntry& entry = m_originalAutoloads[i];
+		const u32 entryEnd = entry.address + entry.size + entry.bssSize;
+		if (Util::overlaps(start, end, entry.address, entryEnd))
+			fail("autoload entry al" + std::to_string(i), entry.address, entryEnd);
+	}
+
+	for (const ncp::rom::OverlayEntry& overlay : m_fileSystemManager->getOvtEntries())
+	{
+		const u32 overlayEnd = overlay.ramAddress + overlay.ramSize + overlay.bssSize;
+		if (Util::overlaps(start, end, overlay.ramAddress, overlayEnd))
+			fail("overlay " + std::to_string(overlay.overlayId), overlay.ramAddress, overlayEnd);
+	}
+
+	for (const PlacedBlock& block : m_placedBlocks)
+	{
+		if (Util::overlaps(start, end, block.start, block.end))
+			fail(block.name == "main" ? std::string("the main region's new code") : "autoload block " + block.name,
+				block.start, block.end);
+	}
+
+	std::vector<u8> payload(newcodeInfo->binSize);
+	if (!payload.empty())
+	{
+		auto autogenIt = context.autogenDataInfoForDest->find(dest);
+		const std::unique_ptr<AutogenDataInfo>* autogenInfo =
+			autogenIt != context.autogenDataInfoForDest->end() ? &autogenIt->second : nullptr;
+		writeNewcodeData(payload.data(), newcodeInfo, autogenInfo);
+	}
+
+	AutoloadBlocks::appendBlock(*getArm(), start, payload, end - codeEnd);
+	m_placedBlocks.push_back({ name, start, end });
 }
 
 void PatchMaker::applyNewcodeToMainArm(Destination dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo, const PatchOperationContext& context)
@@ -879,6 +1099,7 @@ void PatchMaker::applyNewcodeToMainArm(Destination dest, const std::unique_ptr<N
 			bssStart = ncp::rom::alignUp(bssStart, u32(newcodeInfo->bssAlign));
 		u32 heapReloc = bssStart + newcodeInfo->bssSize;
 		bin->write<u32>(m_arenalo, heapReloc);
+		m_placedBlocks.push_back({ "main", newcodeAddr, heapReloc });
 
 		u32 ramAddress = bin->getRamAddress();
 

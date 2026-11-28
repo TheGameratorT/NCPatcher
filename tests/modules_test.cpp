@@ -663,6 +663,103 @@ static void testParsesRuntimeTargets()
 	check(!parseTargetRef("arm9(rt:)", ref, error), "an empty runtime name is refused");
 }
 
+static void testParsesAutoloadTargets()
+{
+	TargetRef ref;
+	std::string error;
+	check(parseTargetRef("arm9(itcm)", ref, error) && ref.destination == Destination::itcm(),
+		"arm9(itcm) parses");
+	check(ref.str() == "arm9(itcm)" && ref.regionName() == "itcm", "and prints as it was written");
+	check(parseTargetRef("arm9(dtcm)", ref, error) && ref.destination == Destination::dtcm(),
+		"arm9(dtcm) parses");
+	check(parseTargetRef("arm7(al1)", ref, error) && ref.destination == Destination::autoload(1) && !ref.arm9,
+		"arm7(al1) parses");
+	check(ref.str() == "arm7(al1)" && ref.regionName() == "al1", "and prints as it was written");
+
+	error.clear();
+	check(!parseTargetRef("arm9(alx)", ref, error) && contains(error, "not a number"),
+		"an autoload index must be a number");
+}
+
+// How far a block the game has may grow is game knowledge, so the catalog
+// can say it, and the project's own regions pick it up.
+static void testCatalogSizesAutoloadBlocks(const fs::path& root)
+{
+	auto project = [&](const char* arm9Regions, const char* arm7Regions, const char* catalog) {
+		write(root / "regions9.yaml", catalog);
+		write(root / "ncpatcher.yaml", std::string(R"YAML(version: 2
+rom:
+  dir: rom
+  backup: backup
+targets:
+  arm9:
+    build: build/arm9
+    region-catalog: regions9.yaml
+    regions:
+      - dest: main
+        sources: []
+)YAML") + arm9Regions + R"YAML(  arm7:
+    build: build/arm7
+    regions:
+      - dest: main
+        sources: []
+)YAML" + arm7Regions);
+		return config::load(root / "ncpatcher.yaml", root, {});
+	};
+
+	PathContext paths;
+	paths.workDir = root;
+	paths.targetWorkDir = root;
+	config::TargetResolver::Options quiet;
+	quiet.quiet = true;
+
+	const char* catalog = R"YAML(version: 1
+regions:
+  - dest: itcm
+    maxsize: 0x60
+  - dest: dtcm
+    maxsize: 0x1000
+  - dest: al3
+    maxsize: 0x100
+)YAML";
+
+	{
+		const config::ProjectConfig config = project(
+			"      - dest: itcm\n        sources: []\n      - dest: dtcm\n        sources: []\n", "", catalog);
+		const BuildTarget target = config::TargetResolver::resolve(config, config.arm9, paths, nullptr, quiet);
+		const BuildTarget::Region* itcm = target.getRegionByDestination(Destination::itcm());
+		const BuildTarget::Region* dtcm = target.getRegionByDestination(Destination::dtcm());
+		check(itcm != nullptr && itcm->maxsize == 0x60, "itcm takes its maxsize from the catalog");
+		check(dtcm != nullptr && dtcm->maxsize == 0x1000, "dtcm too, which then needs none of its own");
+		check(target.getRegionByDestination(Destination::autoload(3)) == nullptr,
+			"an autoload entry nothing uses is dropped");
+	}
+
+	{
+		const config::ProjectConfig config = project("      - dest: dtcm\n        sources: []\n", "",
+			"version: 1\nregions:\n  - dest: itcm\n    maxsize: 0x60\n");
+		const std::string error = errorFrom([&] {
+			(void)config::TargetResolver::resolve(config, config.arm9, paths, nullptr, quiet);
+		});
+		check(contains(error, "maxsize"), "dtcm with a maxsize from nowhere is refused");
+	}
+
+	{
+		const std::string error = errorFrom([&] {
+			(void)project("", "", "version: 1\nregions:\n  - dest: itcm\n    address: 0x01FF8000\n");
+		});
+		check(contains(error, "does not apply"), "a catalog cannot place an autoload block");
+	}
+
+	{
+		const config::ProjectConfig config = project("", "      - dest: itcm\n        sources: []\n", catalog);
+		const std::string error = errorFrom([&] {
+			(void)config::TargetResolver::resolve(config, config.arm7, paths, nullptr, quiet);
+		});
+		check(contains(error, "only the ARM9"), "the ARM7 has no ITCM");
+	}
+}
+
 // `gamma` creates rt:actors and puts code in it two ways; `delta` adds to it
 // from outside, which is how a game module extends a module's actors.
 static void makeRuntimeModules(const fs::path& root, bool declare = true)
@@ -922,6 +1019,8 @@ int main()
 	testMissingCatalogFileIsAnError(root / "catalog-missing-file");
 	testDumpCarriesUnknownKeys(root / "dump");
 	testParsesRuntimeTargets();
+	testParsesAutoloadTargets();
+	testCatalogSizesAutoloadBlocks(root / "catalog-autoload");
 	testModuleCreatesRuntimeModule(root / "rt");
 	testProjectRedirectsRuntimeModule(root / "rt-redirect");
 	testUndeclaredRuntimeModuleIsAnError(root / "rt-undeclared");

@@ -511,9 +511,9 @@
       "additionalProperties": false,
       "properties": {
         "dest": {
-          "description": "Where this region's code goes: `main` for the ARM binary itself, `ovNN` for overlay NN, or `rt:<name>` for a runtime module, an image of its own that the game loads and unloads while it runs.",
+          "description": "Where this region's code goes: `main` for the ARM binary itself, `ovNN` for overlay NN, `alNN` for a block of the binary's autoload list (`itcm` and `dtcm` name the ARM9's), or `rt:<name>` for a runtime module, an image of its own that the game loads and unloads while it runs.",
           "type": "string",
-          "pattern": "^(main|ov[0-9]+|rt:[A-Za-z0-9_]+)$"
+          "pattern": "^(main|ov[0-9]+|al[0-9]+|itcm|dtcm|rt:[A-Za-z0-9_]+)$"
         },
         "file": {
           "description": "Runtime modules only: the NitroFS path or paths the module's image is written to.",
@@ -524,7 +524,7 @@
           "oneOf": [ { "type": "string" }, { "type": "array", "items": { "type": "string" } } ]
         },
         "mode": {
-          "description": "append adds code after the existing binary; replace overwrites it; create makes a new overlay.",
+          "description": "append adds code after the existing binary or autoload block; replace overwrites an overlay; create makes a new overlay or autoload block at `address`.",
           "enum": [
             "append",
             "replace",
@@ -645,7 +645,7 @@
             },
             "target": {
               "type": "string",
-              "pattern": "^arm[79](\\\\([0-9]+\\\\))?$",
+              "pattern": "^arm[79](\\(([0-9]+|al[0-9]+|itcm|dtcm)\\))?$",
               "description": "Move the component to this processor or overlay. Refused, with a warning, when the module locked its target with a leading '!'."
             },
             "defines": {

@@ -114,7 +114,7 @@
     },
     "targetRef": {
       "type": "string",
-      "pattern": "^!?arm[79](\\(([0-9]+|rt:[A-Za-z0-9_]+)\\))?$"
+      "pattern": "^!?arm[79](\\(([0-9]+|al[0-9]+|itcm|dtcm|rt:[A-Za-z0-9_]+)\\))?$"
     },
     "targetBody": {
       "oneOf": [

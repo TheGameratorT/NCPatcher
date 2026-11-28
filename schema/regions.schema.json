@@ -25,8 +25,8 @@
       "properties": {
         "dest": {
           "type": "string",
-          "pattern": "^(main|ov[0-9]+)$",
-          "description": "\"main\" for the ARM binary, or \"ovNN\" for an overlay."
+          "pattern": "^(main|ov[0-9]+|al[0-9]+|itcm|dtcm)$",
+          "description": "\"main\" for the ARM binary, \"ovNN\" for an overlay, or \"alNN\", \"itcm\" or \"dtcm\" for a block of the binary's autoload list. An autoload entry takes only a maxsize."
         },
         "address": {
           "type": ["string", "integer"],
@@ -34,7 +34,7 @@
         },
         "maxsize": {
           "type": ["string", "integer"],
-          "description": "How far this overlay may grow before it runs into whatever the game placed after it. Exceeding it is an error, not a warning."
+          "description": "How far this overlay, or the code appended after this autoload block, may grow before it runs into whatever the game placed after it. Exceeding it is an error, not a warning."
         },
         "compress": {
           "type": "boolean",

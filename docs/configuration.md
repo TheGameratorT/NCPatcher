@@ -124,8 +124,8 @@ ROM and wrote it back unchanged would be reporting success for doing nothing.
 
 | Key | Meaning |
 |---|---|
-| `dest` | Required: `main`, `ovNN`, or `rt:<name>` for a runtime module. |
-| `mode` | `append` (default), `replace`, or `create`. `replace` and `create` apply to overlays. |
+| `dest` | Required: `main`, `ovNN`, `alNN`, `itcm` or `dtcm` for an [autoload block](#autoload-blocks), or `rt:<name>` for a runtime module. |
+| `mode` | `append` (default), `replace`, or `create`. `replace` applies to overlays, `create` to overlays and autoload blocks. |
 | `address` | Required for `create`; optional for `replace` when relocating the overlay. |
 | `maxsize` | Refuse a region that grows beyond this size. The default is 1 MiB. |
 | `compress` | BLZ-compress an overlay when that makes it smaller. A main region is written uncompressed. |
@@ -182,8 +182,65 @@ target of `arm9(rt:<name>)`, and create one the project does not declare. A
 project region with the same `dest` takes that code, and its `file` or
 `output`, when it gives one, replaces the module's.
 
-A target may also take its overlay regions from a shared table; see
-[Region catalogs](modules.md#region-catalogs).
+### Autoload blocks
+
+Before `main()` runs, the startup code walks the binary's autoload list: each
+entry is a block of data that it copies to an address in RAM, followed by bss
+it zeroes. This is how code reaches ITCM and DTCM, which the cartridge loader
+never writes to. A region can add a block of its own to the list.
+
+```yaml
+regions:
+  - dest: itcm           # after the game's own ITCM code
+    sources: fast/**
+  - dest: al4            # a new block, at an address of your choosing
+    mode: create
+    address: 0x02400000
+    sources: hiram/**
+```
+
+`alNN` names entry NN of the list as the original ROM has it, counting from 0.
+On the ARM9, `itcm` names the entry that loads into ITCM, below 0x02000000, and
+`dtcm` the one that loads at the DTCM base, which NCPatcher reads from the
+startup code's CP15 setup. Both are ARM9-only.
+
+In `append` mode, the default, the region's code goes right after the data and
+bss of the entry it names. It is added as a block of its own, so the entry
+itself is left as it was. `create` adds a block at `address`, and the block's
+`dest` must be the next index after the list's last entry: a ROM whose list
+has four entries creates `al4`, then `al5`. `replace`, `compress` and
+`overwrites` are refused, and an `append` region takes no `address`.
+
+NCPatcher refuses a block that overlaps an entry of the list, an overlay, the
+main region's new code, another new block, or the binary as it is loaded, since
+the startup code copies new blocks after the game's own and reads their data
+from the binary. A block is held to its `maxsize` and to the end of the ITCM or
+DTCM it is in.
+
+Some things NCPatcher cannot check for you:
+
+- **ITCM is small.** It is 32 KiB, and games tend to fill it. New Super Mario
+  Bros. leaves 96 bytes. Code there must also stay clear of whatever the game
+  allocates from its ITCM arena, which starts where the game's own ITCM data
+  ends.
+- **DTCM holds the stacks.** They grow down from the top of its 16 KiB by sizes
+  the binary does not record, so a `dtcm` region needs a `maxsize`, from the
+  project or from its [region catalog](modules.md#region-catalogs).
+- **Main RAM above ArenaLo is the heap.** NCPatcher moves ArenaLo only for the
+  main region, so a block it creates there can be handed out and overwritten.
+  It warns about this.
+- **A retail DS has 4 MiB of main RAM**, 0x02000000 to 0x023FFFFF, and the 12
+  MiB after it repeat those 4 MiB. A block at 0x02400000 lands on 0x02000000,
+  the start of the ARM9 binary, while the startup code is still running. Only
+  hardware with more RAM, such as a debug unit, has memory there. NCPatcher
+  warns about this too.
+
+A [module](modules.md) puts code in an autoload block with a target of
+`arm9(itcm)`, `arm9(dtcm)` or `arm9(alNN)`. As with an overlay, the target
+must declare the region, or its region catalog must list it.
+
+A target may also take its overlay regions, and the sizes of its autoload
+blocks, from a shared table; see [Region catalogs](modules.md#region-catalogs).
 
 ## Variables
 

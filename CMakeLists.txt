@@ -156,6 +156,7 @@ set(SOURCES
 	source/ndsbin/overlaybin.cpp
 	source/patch/arenalo_finder.cpp
 	source/patch/asm_generator.cpp
+	source/patch/autoload_blocks.cpp
 	source/patch/dependency_resolver.cpp
 	source/patch/filesystem_manager.cpp
 	source/patch/library_manager.cpp
@@ -481,6 +482,19 @@ if (NCP_BUILD_TESTS)
 		source/formats/blz.cpp
 		source/ndsbin/armbin.cpp
 		source/patch/arenalo_finder.cpp
+		source/utils/endian.cpp
+		source/system/ansi.cpp
+		source/system/diagnostics.cpp
+		source/system/except.cpp
+		source/system/log.cpp
+		source/system/log_sink.cpp
+		source/utils/util.cpp)
+
+	ncp_add_test(autoload_blocks_test
+		tests/autoload_blocks_test.cpp
+		source/formats/blz.cpp
+		source/ndsbin/armbin.cpp
+		source/patch/autoload_blocks.cpp
 		source/utils/endian.cpp
 		source/system/ansi.cpp
 		source/system/diagnostics.cpp

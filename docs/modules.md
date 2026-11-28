@@ -15,7 +15,7 @@ description: Adds co-op multiplayer support to the game.
 authors: [TheGameratorT, Shadey21]
 repo: https://github.com/ShaneDoyle/nsmb-coop/
 
-targets:                 # arm7, arm9, arm7(N), arm9(N), arm9(rt:NAME)
+targets:                 # arm7, arm9, arm7(N), arm9(N), arm9(itcm), arm9(alN), arm9(rt:NAME)
   - arm9:
       includes: include
       sources: "source9/**"
@@ -73,7 +73,9 @@ A component targeting `arm9(58)` needs the ARM9 target to have an `ov58` region.
 It is an error if it does not: a mistyped overlay id would otherwise become an
 overlay full of code the game never loads, and an invented region has no size
 limit worth the name, so the first thing it would do is let that code run past
-the end of its overlay into the next one.
+the end of its overlay into the next one. The same goes for an
+[autoload block](configuration.md#autoload-blocks): `arm9(itcm)` needs an
+`itcm` region, and `arm9(al4)` an `al4` one.
 
 Declaring one region per overlay a module might ever reach is not the answer
 either. That is what `region-catalog` is for.
@@ -120,16 +122,16 @@ file that is.
 
 ## Region catalogs
 
-Which overlays a game has, and how far each one may grow before it runs into
-whatever the game placed after it, is a property of the game, not of your
-project. One table serves every project built against that game, so it lives
+Which overlays a game has, and how far each one, or each block of its
+autoload list, may grow before it runs into whatever the game placed after it,
+is a property of the game, not of your project. One table serves every project built against that game, so it lives
 outside the project and is referenced rather than copied. A copied table goes
 stale silently, and a stale ceiling is an overlay that overruns its neighbor.
 
 ```yaml
 targets:
   arm9:
-    region-catalog: ${env.NSMBREF_ROOT}/overlays9.yaml
+    region-catalog: ${env.NSMBREF_ROOT}/regions9.yaml
     regions:
       - dest: main
         overwrites: [[0x02026CE0, 0x02039170]]
@@ -137,7 +139,7 @@ targets:
         maxsize: 0x4000      # this project knows better than the catalog
 ```
 
-The catalog itself holds nothing but the overlays:
+The catalog itself holds nothing but what the game has:
 
 ```yaml
 version: 1
@@ -146,11 +148,16 @@ regions:
     maxsize: 0x33C00
   - dest: ov1
     maxsize: 0x56400
+  - dest: itcm
+    maxsize: 0x60          # what is left of ITCM after the game's own code
 ```
 
-Only `dest`, `address`, `maxsize` and `compress` are accepted there. Sources,
-flags and defines are the project's business, so a catalog cannot smuggle them
-in.
+Only `dest`, `address`, `maxsize` and `compress` are accepted there, and an
+autoload entry (`alNN`, `itcm` or `dtcm`) takes only `maxsize`: where a new
+block goes is the project's decision. Sources, flags and defines are the
+project's business too, so a catalog cannot smuggle them in. A `dtcm` entry
+is the place to record how much of DTCM the game's stacks leave free, which
+the binary does not say.
 
 **A catalog entry is an offer, not a declaration.** An overlay nothing is built
 into is dropped rather than written out, which is what makes listing all 131 of

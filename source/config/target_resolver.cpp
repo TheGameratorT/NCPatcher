@@ -230,7 +230,7 @@ void foldModuleSources(BuildTarget& out, const modules::TargetContribution& cont
 		{
 			oss << OREASONNL "Its " << OSTRa("region-catalog") << ", "
 			    << OSTR(target.regionCatalog.value.string())
-			    << ", does not list it either. Add it there if the game has that overlay, "
+			    << ", does not list it either. Add it there if the game has it, "
 			    << "or declare the region in the target with the size it may grow to.";
 		}
 		else
@@ -372,10 +372,13 @@ BuildTarget TargetResolver::resolve(const ProjectConfig& config, const TargetCon
 	}
 
 
+	bool dtcmUnsized = false;
 	for (const RegionConfig& regionConfig : target.regions)
 	{
 		BuildTarget::Region region;
 		region.destination = regionConfig.destination;
+		if (region.destination == Destination::dtcm() && !regionConfig.maxsize.configured())
+			dtcmUnsized = true;
 		region.runtimeName = regionConfig.runtimeName;
 		region.mode = BuildTarget::Mode(regionConfig.mode);
 		region.compress = regionConfig.compress;
@@ -431,6 +434,34 @@ BuildTarget TargetResolver::resolve(const ProjectConfig& config, const TargetCon
 		foldModuleSources(out, *contribution, target, paths);
 
 	pruneEmptyRegions(out, target, contribution != nullptr, options);
+
+	for (const BuildTarget::Region& region : out.regions)
+	{
+		const Destination::Kind kind = region.destination.kind();
+		if (!target.arm9 && (kind == Destination::Kind::Itcm || kind == Destination::Kind::Dtcm))
+		{
+			std::ostringstream oss;
+			oss << "Region " << OSTR(region.destination.name()) << " is in the "
+			    << OSTR(target.name) << " target, but only the ARM9 has "
+			    << (kind == Destination::Kind::Itcm ? "ITCM" : "DTCM") << "."
+			    << OREASONNL "Name the ARM7's blocks by their index in its autoload list, as in "
+			    << OSTRa("al0") << ".";
+			throw ncp::exception(oss.str());
+		}
+
+		// The stacks grow down from the top of DTCM by sizes the binary does
+		// not record anywhere NCPatcher can read, so how much of it is free is
+		// something only the project or its region catalog can say.
+		if (region.destination == Destination::dtcm() && dtcmUnsized)
+		{
+			std::ostringstream oss;
+			oss << "Region " << OSTR("dtcm") << " needs a " << OSTRa("maxsize") << "."
+			    << OREASONNL "The stacks grow down from the top of DTCM, so the space after "
+			    << "its data is only free up to them. Give the region, or the region "
+			    << "catalog, the size the stacks leave.";
+			throw ncp::exception(oss.str());
+		}
+	}
 
 	for (const BuildTarget::Region& region : out.runtimeRegions)
 	{

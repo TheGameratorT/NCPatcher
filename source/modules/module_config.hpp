@@ -34,7 +34,7 @@ struct TargetRef
 	std::string runtime;  // the runtime module's name, empty otherwise
 	bool locked = false;
 
-	// "arm9", "arm9(12)", "arm9(rt:actors)", without the lock marker, which is
+	// "arm9", "arm9(12)", "arm9(itcm)", "arm9(rt:actors)", without the lock marker, which is
 	// not part of the identity of the target.
 	[[nodiscard]] std::string str() const;
 

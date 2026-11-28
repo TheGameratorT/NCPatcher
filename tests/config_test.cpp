@@ -760,6 +760,67 @@ static void testV2RuntimeRegions(const fs::path& root)
 	check(contains(unwritten, "not written anywhere"), "a runtime module needs a file or an output");
 }
 
+static void testV2AutoloadRegions(const fs::path& root)
+{
+	write(root / "autoload.yaml", withRuntimeRegion(
+		"      - dest: itcm\n"
+		"        sources: [source/ov9]\n"
+		"      - dest: dtcm\n"
+		"        maxsize: 0x800\n"
+		"      - dest: al2\n"
+		"      - dest: al4\n"
+		"        mode: create\n"
+		"        address: 0x02400000\n"));
+	const ProjectConfig config = loadV2(root / "autoload.yaml", root);
+
+	check(config.arm9.regions.size() == 6, "autoload regions are read alongside the others");
+	check(config.arm9.regions[2].destination == Destination::itcm(), "itcm reads as the ITCM block");
+	check(config.arm9.regions[3].destination == Destination::dtcm(), "dtcm reads as the DTCM block");
+	check(config.arm9.regions[4].destination == Destination::autoload(2), "alN reads as an autoload index");
+	check(config.arm9.regions[5].destination == Destination::autoload(4)
+		&& config.arm9.regions[5].mode == RegionMode::Create
+		&& config.arm9.regions[5].address.value == 0x02400000, "a created block keeps its address");
+
+	PathContext paths;
+	paths.workDir = root;
+	paths.targetWorkDir = root / "code";
+	TargetResolver::Options quiet;
+	quiet.quiet = true;
+	const BuildTarget resolved = TargetResolver::resolve(config, config.arm9, paths, nullptr, quiet);
+	const BuildTarget::Region* itcm = resolved.getRegionByDestination(Destination::itcm());
+	check(itcm != nullptr && itcm->sources.size() == 1, "an autoload region expands its sources");
+	check(contains(TargetResolver::describe(config, resolved), "region itcm"),
+		"an autoload region is part of the config hash by name");
+
+	auto refused = [&](const std::string& name, const std::string& region) {
+		write(root / name, withRuntimeRegion(region));
+		return errorFrom([&] { (void)loadV2(root / name, root); });
+	};
+
+	check(contains(refused("al-replace.yaml", "      - dest: itcm\n        mode: replace\n"), "cannot be replaced"),
+		"an autoload block cannot be replaced");
+	check(contains(refused("al-create-itcm.yaml",
+		"      - dest: itcm\n        mode: create\n        address: 0x01FFFF00\n"), "already has"),
+		"itcm cannot be created");
+	check(contains(refused("al-append-address.yaml", "      - dest: al1\n        address: 0x01FFFF00\n"), "takes no"),
+		"an appended block takes no address");
+	check(contains(refused("al-compress.yaml", "      - dest: al4\n        mode: create\n        address: 0x02400000\n        compress: true\n"),
+		"does not apply"), "an autoload block cannot be compressed");
+	check(contains(refused("al-overwrites.yaml", "      - dest: itcm\n        overwrites: [[0x01FF8000, 0x01FF8100]]\n"),
+		"does not apply"), "an autoload block has no overwrites");
+	check(contains(refused("al-create-noaddress.yaml", "      - dest: al4\n        mode: create\n"), "needs an"),
+		"a created block needs an address");
+	check(contains(refused("al-bad.yaml", "      - dest: alx\n"), "Invalid destination"),
+		"alN needs a number");
+
+	write(root / "dtcm-unsized.yaml", withRuntimeRegion("      - dest: dtcm\n"));
+	const ProjectConfig unsized = loadV2(root / "dtcm-unsized.yaml", root);
+	const std::string error = errorFrom([&] {
+		(void)TargetResolver::resolve(unsized, unsized.arm9, paths, nullptr, quiet);
+	});
+	check(contains(error, "maxsize"), "dtcm needs a maxsize, since the stacks share it");
+}
+
 // What `config dump --json` has to carry for a consumer to resolve the same
 // module trees the build does. Big Star Editor hand-parsed ncpatcher.yaml for
 // these three because the dump omitted them, which is precisely how a second
@@ -1082,6 +1143,7 @@ int main()
 	testV2LeavesTheRomToTheCommandLine(root / "v1");
 	testV2RejectsTypos(root / "v1");
 	testV2RuntimeRegions(root / "v1");
+	testV2AutoloadRegions(root / "v1");
 	testV2DumpCarriesResolutionInputs(root / "v1");
 	testMigrationPreservesTheBuild(root / "migrate");
 	testRebuildStore(root / "rebuild");

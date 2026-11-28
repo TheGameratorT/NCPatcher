@@ -21,6 +21,8 @@ std::string TargetRef::str() const
 		out += "(rt:" + runtime + ")";
 	else if (destination.isOverlay())
 		out += "(" + std::to_string(destination.index()) + ")";
+	else if (destination.isAutoload())
+		out += "(" + destination.name() + ")";
 	return out;
 }
 
@@ -103,6 +105,28 @@ bool parseTargetRef(std::string_view text, TargetRef& out, std::string& error)
 		}
 		out.destination = Destination::runtime();
 		out.runtime = std::string(name);
+		out.valid = true;
+		return true;
+	}
+
+	if (overlay == "itcm" || overlay == "dtcm")
+	{
+		out.destination = overlay == "itcm" ? Destination::itcm() : Destination::dtcm();
+		out.valid = true;
+		return true;
+	}
+
+	if (overlay.starts_with("al"))
+	{
+		const std::string_view digits = overlay.substr(2);
+		if (digits.empty() || digits.size() > 9 || digits.find_first_not_of("0123456789") != std::string_view::npos)
+		{
+			std::ostringstream oss;
+			oss << "Autoload index " << OSTR(std::string(digits)) << " is not a number.";
+			error = oss.str();
+			return false;
+		}
+		out.destination = Destination::autoload(u32(std::stoul(std::string(digits))));
 		out.valid = true;
 		return true;
 	}

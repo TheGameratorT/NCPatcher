@@ -236,7 +236,7 @@
             "properties": {
               "dest": {
                 "type": "string",
-                "description": "`main`, or `ovNN` for an overlay."
+                "description": "`main`, `ovNN` for an overlay, or `alNN`, `itcm` or `dtcm` for an autoload block."
               },
               "overlay": {
                 "type": "integer",

@@ -436,8 +436,34 @@ void readDestination(RegionConfig& region, const cfg::Node& node)
 		}
 	}
 
+	if (dest == "itcm")
+	{
+		region.destination = Destination::itcm();
+		return;
+	}
+
+	if (dest == "dtcm")
+	{
+		region.destination = Destination::dtcm();
+		return;
+	}
+
+	if (dest.starts_with("al"))
+	{
+		const std::string digits = dest.substr(2);
+		if (!digits.empty() && digits.find_first_not_of("0123456789") == std::string::npos)
+		{
+			try {
+				region.destination = Destination::autoload(u32(std::stoi(digits)));
+				return;
+			} catch (const std::exception&) {}
+		}
+	}
+
 	node.fail("Invalid destination, use " ANSI_bCYAN "main" ANSI_RESET ", "
-		ANSI_bCYAN "ovXX" ANSI_RESET " or " ANSI_bCYAN "rt:<name>" ANSI_RESET ".");
+		ANSI_bCYAN "ovXX" ANSI_RESET ", " ANSI_bCYAN "alXX" ANSI_RESET ", "
+		ANSI_bCYAN "itcm" ANSI_RESET ", " ANSI_bCYAN "dtcm" ANSI_RESET " or "
+		ANSI_bCYAN "rt:<name>" ANSI_RESET ".");
 }
 
 void readMode(RegionConfig& region, const cfg::Node& regionNode)
@@ -486,6 +512,45 @@ void readOverwrites(RegionConfig& region, const cfg::Node& regionNode)
 		}
 
 		region.overwrites.push_back(overwrite);
+	}
+}
+
+// An autoload block is copied into place by the game's startup code, which
+// knows nothing of compression, so `compress` cannot apply. A new block is
+// added for the region either way, so there is nothing to `replace`, and the
+// block is not code the game already has, so there is nothing to `overwrite`.
+void checkAutoloadRegion(const RegionConfig& region, const cfg::Node& node)
+{
+	for (const char* key : { "compress", "overwrites" })
+	{
+		if (node.has(key))
+		{
+			std::ostringstream oss;
+			oss << OSTRa(key) << " does not apply to an autoload block.";
+			node[key].fail(oss.str());
+		}
+	}
+
+	if (region.mode == RegionMode::Replace)
+	{
+		node["mode"].fail("An autoload block cannot be replaced; use " ANSI_bCYAN "append"
+			ANSI_RESET " to add code after it, or " ANSI_bCYAN "create" ANSI_RESET
+			" for a new block.");
+	}
+
+	if (region.mode == RegionMode::Create && region.destination.kind() != Destination::Kind::Autoload)
+	{
+		std::ostringstream oss;
+		oss << OSTR(region.dest) << " names a block the game already has. A new block is "
+		    << "named by the index it takes in the autoload list, as in " << OSTRa("al4") << ".";
+		node["mode"].fail(oss.str());
+	}
+
+	if (region.mode == RegionMode::Append && node.has("address"))
+	{
+		node["address"].fail("An appended autoload block goes right after the block it "
+			"extends, so it takes no " ANSI_bCYAN "address" ANSI_RESET ". Use "
+			ANSI_bCYAN "create" ANSI_RESET " to place a new block at an address.");
 	}
 }
 
@@ -555,6 +620,9 @@ void readRegion(RegionConfig& region, const cfg::Node& node, const Expander& exp
 	}
 
 	readMode(region, node);
+
+	if (region.destination.isAutoload())
+		checkAutoloadRegion(region, node);
 
 	region.sources = readListOp(node["sources"], expander);
 	region.defines = readListOp(node["defines"], expander);
@@ -635,6 +703,22 @@ std::vector<RegionConfig> readRegionCatalog(const fs::path& file, const cfg::Nod
 		if (region.destination.isRuntime())
 			regionNode["dest"].fail("A region catalog lists what the game has, and a runtime "
 				"module is part of the project, so it cannot be listed here.");
+
+		if (region.destination.isAutoload())
+		{
+			// How far a block the game has may grow is all a catalog can say
+			// about it. Where a new block goes is the project's decision.
+			for (const char* key : { "address", "compress" })
+			{
+				if (regionNode.has(key))
+				{
+					std::ostringstream oss;
+					oss << OSTRa(key) << " does not apply to an autoload block; a catalog "
+					    << "entry for one gives only its " << OSTRa("maxsize") << ".";
+					regionNode[key].fail(oss.str());
+				}
+			}
+		}
 
 		if (!seen.insert(region.destination).second)
 		{
