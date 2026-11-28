@@ -156,8 +156,8 @@ Only `dest`, `address`, `maxsize` and `compress` are accepted there, and an
 autoload entry (`alNN`, `itcm` or `dtcm`) takes only `maxsize`: where a new
 block goes is the project's decision. Sources, flags and defines are the
 project's business too, so a catalog cannot smuggle them in. A `dtcm` entry
-is the place to record how much of DTCM the game's stacks leave free, which
-the binary does not say.
+is the place to record how much of DTCM the game's stacks leave free, for a
+game that leaves any.
 
 **A catalog entry is an offer, not a declaration.** An overlay nothing is built
 into is dropped rather than written out, which is what makes listing all 131 of

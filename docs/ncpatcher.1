@@ -605,7 +605,8 @@ are refused, and a
 .B dtcm
 region needs a
 .BR maxsize ,
-because the stacks share DTCM. A block that overlaps the game's own code
+because the stacks share DTCM, and is refused when the game's main stack
+already takes all of DTCM after the game's data. A block that overlaps the game's own code
 or data is refused; one in main RAM past the 4 MiB a retail DS has, or above
 ArenaLo, is built with a warning.
 .SH RUNTIME MODULES

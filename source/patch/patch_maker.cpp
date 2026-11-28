@@ -458,6 +458,14 @@ void PatchMaker::planAutoloadBlocks()
 		         << std::dec << std::endl;
 	}
 
+	m_mainStackLow = AB::findMainStackLow(*arm);
+	if (m_mainStackLow)
+	{
+		Log::FileOnly fileOnly;
+		Log::out << OINFO << "Found the main stack's low end at: 0x" << std::uppercase << std::hex
+		         << *m_mainStackLow << std::dec << std::endl;
+	}
+
 	const u32 arenaLo = m_newcodeAddrForDest[Destination::main()];
 	const bool arenaInMainRam = arenaLo >= AB::MainRamStart && arenaLo < AB::MainRamStart + AB::MainRamSize;
 
@@ -519,6 +527,10 @@ void PatchMaker::planAutoloadBlocks()
 			if (mirrored || retail >= arenaLo)
 				Log::out << oss.str() << std::endl;
 		}
+
+		// Known to fail before linking: any code at all reaches the stack.
+		if (slot.area == "DTCM")
+			checkMainStack(dest, slot.address, slot.address + 1);
 
 		m_autoloadSlots[dest] = slot;
 		m_newcodeAddrForDest[dest] = slot.address;
@@ -1036,6 +1048,9 @@ void PatchMaker::applyNewcodeToAutoload(Destination dest, const std::unique_ptr<
 		throw ncp::exception(oss.str());
 	}
 
+	if (slot.area == "DTCM")
+		checkMainStack(dest, start, end);
+
 	auto fail = [&](const std::string& what, u32 otherStart, u32 otherEnd) {
 		std::ostringstream oss;
 		oss << "Autoload block " << OSTR(name) << " at " << OSTR(Util::intToAddr(int(start), 8))
@@ -1078,6 +1093,24 @@ void PatchMaker::applyNewcodeToAutoload(Destination dest, const std::unique_ptr<
 
 	AutoloadBlocks::appendBlock(*getArm(), start, payload, end - codeEnd);
 	m_placedBlocks.push_back({ name, start, end });
+}
+
+void PatchMaker::checkMainStack(Destination dest, u32 start, u32 end) const
+{
+	if (!m_mainStackLow || end <= *m_mainStackLow)
+		return;
+
+	std::ostringstream oss;
+	oss << "Autoload block " << OSTR(dest.name()) << " at " << OSTR(Util::intToAddr(int(start), 8))
+	    << " reaches the main thread's stack, which this game lets grow down to "
+	    << OSTR(Util::intToAddr(int(*m_mainStackLow), 8)) << ".";
+	if (start >= *m_mainStackLow)
+		oss << OREASONNL "The game gives the stack all of DTCM its own data leaves, so there is no free "
+		    << "DTCM to add code to. Thread setup also writes a check marker at "
+		    << OSTR(Util::intToAddr(int(*m_mainStackLow), 8)) << " after the block is copied.";
+	else
+		oss << OREASONNL "Only " << (*m_mainStackLow - start) << " bytes are free below it.";
+	throw ncp::exception(oss.str());
 }
 
 void PatchMaker::applyNewcodeToMainArm(Destination dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo, const PatchOperationContext& context)

@@ -223,9 +223,14 @@ Some things NCPatcher cannot check for you:
   Bros. leaves 96 bytes. Code there must also stay clear of whatever the game
   allocates from its ITCM arena, which starts where the game's own ITCM data
   ends.
-- **DTCM holds the stacks.** They grow down from the top of its 16 KiB by sizes
-  the binary does not record, so a `dtcm` region needs a `maxsize`, from the
-  project or from its [region catalog](modules.md#region-catalogs).
+- **DTCM holds the stacks.** They grow down from the top of its 16 KiB, so a
+  `dtcm` region needs a `maxsize`, from the project or from its
+  [region catalog](modules.md#region-catalogs). Many games give the main
+  thread's stack all of DTCM their own data leaves, New Super Mario Bros.
+  among them, and then there is no free DTCM at all. When NCPatcher finds
+  that in the game's thread setup it refuses the region, since the stack
+  would run into the block and its check marker would overwrite the block's
+  first word.
 - **Main RAM above ArenaLo is the heap.** NCPatcher moves ArenaLo only for the
   main region, so a block it creates there can be handed out and overwritten.
   It warns about this.

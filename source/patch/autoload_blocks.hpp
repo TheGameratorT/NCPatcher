@@ -35,6 +35,15 @@ constexpr u32 MainRamMirrorEnd = 0x03000000;
 // code does not match. Only the ARM9 has DTCM.
 [[nodiscard]] std::optional<u32> findDtcmBase(const ArmBin& arm);
 
+// The main thread's stack lives in DTCM, above the game's own DTCM data. When
+// the game sizes it from that end (a system stack size of zero or less), the
+// stack reaches down to this address, and thread setup writes a check marker
+// in its lowest word after the autoload blocks are copied. Nothing may load
+// at or above it. Nothing is returned when the game sizes the stack from the
+// top of DTCM instead, which leaves free space below the stack, or when its
+// thread setup does not match.
+[[nodiscard]] std::optional<u32> findMainStackLow(const ArmBin& arm);
+
 // Where one region's block goes, worked out from the binary's own autoload
 // list before anything is added to it.
 struct Slot

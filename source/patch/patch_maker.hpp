@@ -74,6 +74,13 @@ private:
 	std::unordered_map<Destination, AutoloadBlocks::Slot> m_autoloadSlots;
 	std::vector<ArmBin::AutoLoadEntry> m_originalAutoloads;
 
+	// Where the main thread's stack reaches down to in DTCM, when the game
+	// sizes it from the bottom. See AutoloadBlocks::findMainStackLow.
+	std::optional<u32> m_mainStackLow;
+
+	// Refuses a block in DTCM that reaches the main thread's stack.
+	void checkMainStack(Destination dest, u32 start, u32 end) const;
+
 	// The blocks this build has added so far, to check new ones against.
 	struct PlacedBlock
 	{

@@ -88,6 +88,97 @@ std::optional<u32> findDtcmBase(const ArmBin& arm)
 	return std::nullopt;
 }
 
+std::optional<u32> findMainStackLow(const ArmBin& arm)
+{
+	if (!arm.isArm9())
+		return std::nullopt;
+
+	// The two values the stack's top check marker takes, by build type.
+	constexpr u32 StackTopMarkers[] = { 0x7BF9DD5B, 0xFBDD37BB };
+
+	// Thread setup works out the stack's low end as
+	//     lo = size <= 0 ? arenaLo - size : hiMax - size
+	// which compiles to `ldr rS, =size`, `cmp rS, #0`, `ldrle rL, =arenaLo`,
+	// `suble rD, rL, rS`. The marker store comes a few instructions later,
+	// with the marker loaded from the same literal pool.
+	constexpr u32 LdrLe = 0xD51F0000;
+	constexpr u32 LdrAl = 0xE51F0000;
+	constexpr u32 LdrCondMask = 0xFF7F0000;
+	constexpr u32 SubLeReg = 0xD0400000;   // suble rd, rn, rm, no shift
+	constexpr u32 SubRegMask = 0xFFE00FF0;
+	constexpr std::size_t SearchBack = 64 * 4;
+
+	const std::vector<u8>& data = arm.data();
+	const std::size_t size = data.size() & ~std::size_t(3);
+
+	// Code and its literal pool are in the same block of the binary, so
+	// pc-relative loads resolve within the file the same as in RAM, wherever
+	// the block is loaded.
+	auto literalOf = [&](std::size_t off, u32 ldr) -> std::optional<std::size_t> {
+		const u32 imm = ldr & 0xFFF;
+		const std::size_t pc = off + 8;
+		const std::size_t literal = (ldr & 0x00800000) ? pc + imm : pc - imm;
+		if ((ldr & 0x00800000) == 0 && imm > pc)
+			return std::nullopt;
+		if (literal + 4 > size)
+			return std::nullopt;
+		return literal;
+	};
+
+	for (std::size_t off = 0; off + 4 <= size; off += 4)
+	{
+		const u32 ldr = ncp::le::readU32(data, off);
+		if ((ldr & 0x0F7F0000) != 0x051F0000)
+			continue;
+		const std::optional<std::size_t> marker = literalOf(off, ldr);
+		if (!marker)
+			continue;
+		const u32 value = ncp::le::readU32(data, *marker);
+		if (value != StackTopMarkers[0] && value != StackTopMarkers[1])
+			continue;
+
+		const std::size_t from = off >= SearchBack ? off - SearchBack : 0;
+		for (std::size_t sub = off; sub > from; sub -= 4)
+		{
+			const u32 subIns = ncp::le::readU32(data, sub - 4);
+			if ((subIns & SubRegMask) != SubLeReg)
+				continue;
+			const std::size_t subOff = sub - 4;
+			const u32 rn = (subIns >> 16) & 0xF;
+			const u32 rm = subIns & 0xF;
+
+			std::optional<u32> arenaLo;
+			std::optional<s32> stackSize;
+			for (std::size_t back = subOff; back > from && (!arenaLo || !stackSize); back -= 4)
+			{
+				const std::size_t at = back - 4;
+				const u32 ins = ncp::le::readU32(data, at);
+				const u32 rd = (ins >> 12) & 0xF;
+				const bool isLdrLe = (ins & LdrCondMask) == LdrLe;
+				const bool isLdrAl = (ins & LdrCondMask) == LdrAl;
+				if (!arenaLo && isLdrLe && rd == rn)
+				{
+					if (const auto lit = literalOf(at, ins))
+						arenaLo = ncp::le::readU32(data, *lit);
+				}
+				else if (!stackSize && isLdrAl && rd == rm)
+				{
+					if (const auto lit = literalOf(at, ins))
+						stackSize = s32(ncp::le::readU32(data, *lit));
+				}
+			}
+
+			if (!arenaLo || !stackSize)
+				break;
+			if (*stackSize > 0)
+				return std::nullopt;
+			return *arenaLo - u32(*stackSize);
+		}
+	}
+
+	return std::nullopt;
+}
+
 Slot resolveSlot(const ArmBin& arm, Destination destination, bool append, u32 address,
                  std::optional<u32> dtcmBase)
 {

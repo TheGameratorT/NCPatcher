@@ -27,7 +27,7 @@ constexpr u32 DtcmWord = 0x22222222;
 // An ARM9 binary laid out the way retail games are: startup code that
 // programs the DTCM base, then the autoload data, then the autoload list,
 // which holds an ITCM entry and a DTCM entry.
-ArmBin makeArm9(bool withDtcmSetup = true)
+ArmBin makeArm9(bool withDtcmSetup = true, std::optional<s32> stackSize = std::nullopt)
 {
 	using ncp::le::writeU32;
 	using MP = ArmBin::ModuleParams;
@@ -49,6 +49,19 @@ ArmBin makeArm9(bool withDtcmSetup = true)
 		const u32 code[] = { 0xE59F0008, 0xE380000A, 0xEE090F11, 0xE1A00000, Dtcm };
 		for (std::size_t i = 0; i < std::size(code); i++)
 			writeU32(data, StartupOffset + i * 4, code[i]);
+	}
+
+	if (stackSize)
+	{
+		// Thread setup: ldr r12, =size; cmp r12, #0; ldrle r0, =arenaLo;
+		// suble r4, r0, r12; ldr r1, =marker; str r1, [r4]. The literals
+		// follow at 0xC0.
+		const u32 code[] = { 0xE59FC018, 0xE35C0000, 0xD59F0014, 0xD040400C, 0xE59F1010, 0xE5841000 };
+		for (std::size_t i = 0; i < std::size(code); i++)
+			writeU32(data, 0xA0 + i * 4, code[i]);
+		writeU32(data, 0xC0, u32(*stackSize));
+		writeU32(data, 0xC4, Dtcm + DtcmData);
+		writeU32(data, 0xC8, 0x7BF9DD5B);
 	}
 
 	for (u32 i = 0; i < ItcmData; i += 4)
@@ -91,6 +104,15 @@ int main()
 		const ArmBin arm = makeArm9();
 		check(AB::findDtcmBase(arm) == Dtcm, "the DTCM base is read from the CP15 setup");
 		check(!AB::findDtcmBase(makeArm9(false)), "no CP15 setup, no DTCM base");
+	}
+
+	{
+		check(AB::findMainStackLow(makeArm9(true, 0)) == Dtcm + DtcmData,
+			"a stack size of zero takes all of DTCM after the game's data");
+		check(AB::findMainStackLow(makeArm9(true, -0x100)) == Dtcm + DtcmData + 0x100,
+			"a negative size leaves that many bytes below the stack");
+		check(!AB::findMainStackLow(makeArm9(true, 0x800)), "a positive size sizes it from the top");
+		check(!AB::findMainStackLow(makeArm9()), "no thread setup, no answer");
 	}
 
 	{
