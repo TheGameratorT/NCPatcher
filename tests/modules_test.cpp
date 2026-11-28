@@ -230,11 +230,11 @@ static void testResolvesTheGraph(const fs::path& root)
 		return out;
 	};
 
-	check(names(arm9.regionSources.at(-1)) == std::vector<std::string>({ "main.cpp" }),
+	check(names(arm9.regionSources.at(Destination::main())) == std::vector<std::string>({ "main.cpp" }),
 		"the catch-all keeps only what no component claimed");
-	check(names(arm9.regionSources.at(9)) == std::vector<std::string>({ "scene.cpp" }),
+	check(names(arm9.regionSources.at(Destination::overlay(9))) == std::vector<std::string>({ "scene.cpp" }),
 		"a component's source goes to the component's overlay");
-	check(names(arm9.regionSources.at(12)) == std::vector<std::string>({ "extra.cpp" }),
+	check(names(arm9.regionSources.at(Destination::overlay(12))) == std::vector<std::string>({ "extra.cpp" }),
 		"a locked component's source goes where the module locked it");
 }
 
@@ -256,10 +256,10 @@ static void testFoldsIntoTheTarget(const fs::path& root)
 		config::TargetResolver::resolve(config, config.arm9, paths, &graph, quiet);
 
 	check(target.regions.size() == 3, "the overlays a module targeted became regions");
-	check(target.getRegionByDestination(9) != nullptr, "a catalog region carries its overlay id");
-	check(target.getRegionByDestination(9)->maxsize == 0x4000,
+	check(target.getRegionByDestination(Destination::overlay(9)) != nullptr, "a catalog region carries its overlay id");
+	check(target.getRegionByDestination(Destination::overlay(9))->maxsize == 0x4000,
 		"and the limit the catalog gave it");
-	check(target.getRegionByDestination(40) == nullptr,
+	check(target.getRegionByDestination(Destination::overlay(40)) == nullptr,
 		"a catalog overlay nothing was built into is not a region at all");
 	check(contains(target.cppFlags, "-DMODULE_ALPHA"), "module defines reach the compiler flags");
 
@@ -314,10 +314,10 @@ targets:
 	const BuildTarget target =
 		config::TargetResolver::resolve(config, config.arm9, paths, &graph, quiet);
 
-	check(target.getRegionByDestination(30) == nullptr, "an empty append region is dropped");
-	check(target.getRegionByDestination(31) != nullptr, "an overwrites region survives having no sources");
-	check(target.getRegionByDestination(32) != nullptr, "a replace region survives having no sources");
-	check(target.getRegionByDestination(9) != nullptr, "a declared region a module filled is kept");
+	check(target.getRegionByDestination(Destination::overlay(30)) == nullptr, "an empty append region is dropped");
+	check(target.getRegionByDestination(Destination::overlay(31)) != nullptr, "an overwrites region survives having no sources");
+	check(target.getRegionByDestination(Destination::overlay(32)) != nullptr, "a replace region survives having no sources");
+	check(target.getRegionByDestination(Destination::overlay(9)) != nullptr, "a declared region a module filled is kept");
 }
 
 // Project overrides ------------------------------------------------------
@@ -339,7 +339,7 @@ static void testProjectOverrides(const fs::path& root)
 	check(alpha != nullptr, "the module resolved");
 
 	const ResolvedComponent* scene = alpha->findComponent("Scene");
-	check(scene != nullptr && scene->target.overlay == -1, "the project retargeted the component");
+	check(scene != nullptr && scene->target.destination.isMain(), "the project retargeted the component");
 	check(scene != nullptr && scene->targetOrigin == TargetOrigin::Project,
 		"the graph remembers that the project chose the target");
 
@@ -380,7 +380,7 @@ static void testLockedTargetRefusesOverride(const fs::path& root)
 	const ModuleGraph graph = resolveQuiet(config, root);
 
 	const ResolvedComponent* extra = graph.find("alpha")->findComponent("Extra");
-	check(extra != nullptr && extra->target.overlay == 12, "a locked target is not moved");
+	check(extra != nullptr && extra->target.destination == Destination::overlay(12), "a locked target is not moved");
 	check(extra != nullptr && extra->targetOrigin == TargetOrigin::OverrideRefused,
 		"the refusal is recorded rather than silently applied");
 }
@@ -546,14 +546,14 @@ static void testCatalogSuppliesTheLimit(const fs::path& root)
 	const BuildTarget target =
 		config::TargetResolver::resolve(config, config.arm9, paths, &graph, quiet);
 
-	const BuildTarget::Region* ov9 = target.getRegionByDestination(9);
+	const BuildTarget::Region* ov9 = target.getRegionByDestination(Destination::overlay(9));
 	check(ov9 != nullptr, "the module's overlay came from the catalog");
 	check(ov9->maxsize == 0x4000, "with the catalog's limit rather than a default");
 
 	// The catalog lists three overlays and the modules reach two of them. The
 	// third must not survive: an empty region with a real limit is still an
 	// overlay the patcher would go and write.
-	check(target.getRegionByDestination(40) == nullptr, "an unused catalog entry is dropped");
+	check(target.getRegionByDestination(Destination::overlay(40)) == nullptr, "an unused catalog entry is dropped");
 }
 
 // A project that disagrees with the catalog wins, because it is the one that
@@ -599,7 +599,7 @@ targets:
 	const BuildTarget target =
 		config::TargetResolver::resolve(overridden, overridden.arm9, paths, &graph, quiet);
 
-	const BuildTarget::Region* ov9 = target.getRegionByDestination(9);
+	const BuildTarget::Region* ov9 = target.getRegionByDestination(Destination::overlay(9));
 	check(ov9 != nullptr && ov9->maxsize == 0x2000, "the target's own maxsize wins");
 	check(config.arm9.regions.size() > 0, "the catalog-only load still resolved");
 }
@@ -728,7 +728,7 @@ static void testModuleCreatesRuntimeModule(const fs::path& root)
 	{
 		const BuildTarget::Region& region = target.runtimeRegions.front();
 		check(region.runtimeName == "actors", "named as the module named it");
-		check(region.destination == BuildTarget::RuntimeDestination, "with the runtime destination");
+		check(region.destination.isRuntime(), "with the runtime destination");
 		check(region.sources.size() == 3, "holding all of its code");
 		check(region.files == std::vector<std::string>({ "ncprt/actors.ncrt" }), "written where the module said");
 		check(contains(region.cppFlags, "-DMODULE_GAMMA"), "compiled with the target's flags");

@@ -12,7 +12,7 @@ bool BuildTarget::hasOverwrites() const
 	return false;
 }
 
-const BuildTarget::Region* BuildTarget::getRegionByDestination(int destination) const
+const BuildTarget::Region* BuildTarget::getRegionByDestination(Destination destination) const
 {
 	for (const auto& region : regions)
 	{
@@ -22,7 +22,7 @@ const BuildTarget::Region* BuildTarget::getRegionByDestination(int destination) 
 	return nullptr;
 }
 
-BuildTarget::Region* BuildTarget::getRegionByDestination(int destination)
+BuildTarget::Region* BuildTarget::getRegionByDestination(Destination destination)
 {
 	for (auto& region : regions)
 	{
@@ -34,10 +34,10 @@ BuildTarget::Region* BuildTarget::getRegionByDestination(int destination)
 
 const BuildTarget::Region* BuildTarget::getMainRegion() const
 {
-	return getRegionByDestination(-1);
+	return getRegionByDestination(Destination::main());
 }
 
 BuildTarget::Region* BuildTarget::getMainRegion()
 {
-	return getRegionByDestination(-1);
+	return getRegionByDestination(Destination::main());
 }

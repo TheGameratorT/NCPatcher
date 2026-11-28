@@ -16,11 +16,6 @@ namespace {
 
 using config::Source;
 
-std::string regionName(int destination)
-{
-	return destination < 0 ? std::string("main") : "ov" + std::to_string(destination);
-}
-
 const char* modeName(BuildTarget::Mode mode)
 {
 	switch (mode)
@@ -94,8 +89,9 @@ void writeTargetJson(Json::Writer& writer, const ResolvedTarget& entry, bool exp
 	for (const BuildTarget::Region& region : target.regions)
 	{
 		writer.beginObject();
-		writer.field("dest", regionName(region.destination));
-		writer.field("destination", region.destination);
+		writer.field("dest", region.destination.name());
+		if (region.destination.isOverlay())
+			writer.field("overlay", region.destination.index());
 		writer.field("mode", modeName(region.mode));
 		writer.field("compress", region.compress);
 		writer.key("address").hex(region.address);
@@ -408,7 +404,7 @@ void dumpHuman(std::ostream& out,
 
 		for (const BuildTarget::Region& region : target.regions)
 		{
-			out << "  region " << ANSI_bYELLOW << regionName(region.destination) << ANSI_RESET
+			out << "  region " << ANSI_bYELLOW << region.destination.name() << ANSI_RESET
 			    << "  mode=" << modeName(region.mode);
 			if (region.address != 0)
 				out << " address=" << hex(region.address);

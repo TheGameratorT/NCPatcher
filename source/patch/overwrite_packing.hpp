@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <vector>
 
+#include "../config/destination.hpp"
 #include "../utils/types.hpp"
 
 namespace ncp::patch {
@@ -14,7 +15,7 @@ struct PackItem
 {
 	u32 size;
 	u32 alignment;
-	int destination;
+	Destination destination;
 
 	// A last-resort item is only placed into space no normal item wanted.
 	// Overwrite bytes are worth more to code and data than to bss: code
@@ -29,7 +30,7 @@ struct PackRegion
 {
 	u32 startAddress;
 	u32 endAddress;
-	int destination;
+	Destination destination;
 };
 
 // One item placed into one region, at an absolute address.

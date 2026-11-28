@@ -119,7 +119,7 @@ struct Fixture
 		BuildTargetBuilder::setArm9(target, true);
 
 		BuildTarget::Region region{};
-		region.destination = 2;
+		region.destination = Destination::overlay(2);
 		region.mode = BuildTarget::Mode::Create;
 		region.maxsize = 0x1000;
 		target.regions.push_back(region);

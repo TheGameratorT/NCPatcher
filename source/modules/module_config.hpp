@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "../config/destination.hpp"
 #include "../config/node.hpp"
 
 namespace ncp::modules {
@@ -29,7 +30,7 @@ struct TargetRef
 {
 	bool valid = false;   // false when the module named no target at all
 	bool arm9 = true;
-	int overlay = -1;     // -1 is the main binary, or a runtime module
+	Destination destination;  // the runtime kind for a runtime module
 	std::string runtime;  // the runtime module's name, empty otherwise
 	bool locked = false;
 
@@ -44,7 +45,7 @@ struct TargetRef
 
 	[[nodiscard]] bool operator==(const TargetRef& other) const
 	{
-		return valid == other.valid && arm9 == other.arm9 && overlay == other.overlay
+		return valid == other.valid && arm9 == other.arm9 && destination == other.destination
 			&& runtime == other.runtime;
 	}
 };

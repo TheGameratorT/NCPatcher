@@ -19,8 +19,8 @@ std::string TargetRef::str() const
 	std::string out = arm9 ? "arm9" : "arm7";
 	if (isRuntime())
 		out += "(rt:" + runtime + ")";
-	else if (overlay >= 0)
-		out += "(" + std::to_string(overlay) + ")";
+	else if (destination.isOverlay())
+		out += "(" + std::to_string(destination.index()) + ")";
 	return out;
 }
 
@@ -28,7 +28,7 @@ std::string TargetRef::regionName() const
 {
 	if (isRuntime())
 		return "rt:" + runtime;
-	return overlay < 0 ? std::string("main") : "ov" + std::to_string(overlay);
+	return destination.name();
 }
 
 static bool isRuntimeName(std::string_view name)
@@ -85,7 +85,7 @@ bool parseTargetRef(std::string_view text, TargetRef& out, std::string& error)
 
 	if (open == std::string_view::npos)
 	{
-		out.overlay = -1;
+		out.destination = Destination::main();
 		out.valid = true;
 		return true;
 	}
@@ -101,6 +101,7 @@ bool parseTargetRef(std::string_view text, TargetRef& out, std::string& error)
 			error = oss.str();
 			return false;
 		}
+		out.destination = Destination::runtime();
 		out.runtime = std::string(name);
 		out.valid = true;
 		return true;
@@ -115,7 +116,7 @@ bool parseTargetRef(std::string_view text, TargetRef& out, std::string& error)
 	}
 
 	try {
-		out.overlay = std::stoi(std::string(overlay));
+		out.destination = Destination::overlay(u32(std::stoi(std::string(overlay))));
 	} catch (const std::exception&) {
 		error = "Overlay id is out of range.";
 		return false;

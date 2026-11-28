@@ -403,7 +403,7 @@ void readDestination(RegionConfig& region, const cfg::Node& node)
 
 	if (dest == "main")
 	{
-		region.destination = -1;
+		region.destination = Destination::main();
 		return;
 	}
 
@@ -415,7 +415,7 @@ void readDestination(RegionConfig& region, const cfg::Node& node)
 		if (!name.empty() && name.find_first_not_of(
 			"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == std::string::npos)
 		{
-			region.destination = RuntimeDestination;
+			region.destination = Destination::runtime();
 			region.runtimeName = name;
 			return;
 		}
@@ -430,7 +430,7 @@ void readDestination(RegionConfig& region, const cfg::Node& node)
 		if (!digits.empty() && digits.find_first_not_of("0123456789") == std::string::npos)
 		{
 			try {
-				region.destination = std::stoi(digits);
+				region.destination = Destination::overlay(u32(std::stoi(digits)));
 				return;
 			} catch (const std::exception&) {}
 		}
@@ -537,7 +537,7 @@ void readRegion(RegionConfig& region, const cfg::Node& node, const Expander& exp
 	region.mark = node.mark();
 	readDestination(region, node.require("dest"));
 
-	if (region.destination == RuntimeDestination)
+	if (region.destination.isRuntime())
 	{
 		readRuntimeRegion(region, node, expander);
 		return;
@@ -620,7 +620,7 @@ std::vector<RegionConfig> readRegionCatalog(const fs::path& file, const cfg::Nod
 	if (!regions.isSequence())
 		regions.failType("a list of regions");
 
-	std::set<int> seen;
+	std::set<Destination> seen;
 	for (const cfg::Node& regionNode : regions.items())
 	{
 		if (!regionNode.isMap())
@@ -632,7 +632,7 @@ std::vector<RegionConfig> readRegionCatalog(const fs::path& file, const cfg::Nod
 		region.fromCatalog = true;
 		region.mark = regionNode.mark();
 		readDestination(region, regionNode.require("dest"));
-		if (region.destination == RuntimeDestination)
+		if (region.destination.isRuntime())
 			regionNode["dest"].fail("A region catalog lists what the game has, and a runtime "
 				"module is part of the project, so it cannot be listed here.");
 

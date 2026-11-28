@@ -256,7 +256,7 @@ void FileSystemManager::saveOverlayBins()
 		// for. The ram size stays the decompressed length (that is what the
 		// loader allocates) while the table's own 24-bit field carries what
 		// is actually stored.
-		const BuildTarget::Region* region = m_target->getRegionByDestination(int(ovID));
+		const BuildTarget::Region* region = m_target->getRegionByDestination(Destination::overlay(u32(ovID)));
 		std::vector<u8> stored;
 		if (region != nullptr && region->compress)
 			stored = BLZ::compress(ov->data());

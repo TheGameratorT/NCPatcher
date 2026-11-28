@@ -5,6 +5,9 @@
 
 using namespace ncp::patch;
 
+// The packer only compares destinations, so any distinct ones will do.
+static Destination D(u32 n) { return Destination::overlay(n); }
+
 int main()
 {
 	bool passed = true;
@@ -20,10 +23,10 @@ int main()
 	// address holding a 4-byte item then an 8-byte item should pad the 4-byte
 	// item's end up to 8, not further.
 	{
-		std::vector<PackRegion> regions = { { 0x1000, 0x1100, 0 } };
+		std::vector<PackRegion> regions = { { 0x1000, 0x1100, D(0) } };
 		std::vector<PackItem> items = {
-			{ 4, 4, 0 }, // ends up first (larger alignment sorts first, tie broken by size then index)
-			{ 8, 8, 0 },
+			{ 4, 4, D(0) }, // ends up first (larger alignment sorts first, tie broken by size then index)
+			{ 8, 8, D(0) },
 		};
 		PackResult r = packOverwriteRegions(regions, items);
 		check(r.spilled.empty(), "small items should not spill");
@@ -39,11 +42,11 @@ int main()
 	// Descending alignment then descending size ordering, ignoring insertion
 	// order.
 	{
-		std::vector<PackRegion> regions = { { 0x2000, 0x3000, 0 } };
+		std::vector<PackRegion> regions = { { 0x2000, 0x3000, D(0) } };
 		std::vector<PackItem> items = {
-			{ 10, 4, 0 },
-			{ 20, 4, 0 },
-			{ 30, 8, 0 },
+			{ 10, 4, D(0) },
+			{ 20, 4, D(0) },
+			{ 30, 8, D(0) },
 		};
 		PackResult r = packOverwriteRegions(regions, items);
 		check(r.placements.size() == 3, "all three items should be placed");
@@ -54,8 +57,8 @@ int main()
 
 	// size == 0 is not a candidate: not placed, not spilled.
 	{
-		std::vector<PackRegion> regions = { { 0x1000, 0x1010, 0 } };
-		std::vector<PackItem> items = { { 0, 4, 0 } };
+		std::vector<PackRegion> regions = { { 0x1000, 0x1010, D(0) } };
+		std::vector<PackItem> items = { { 0, 4, D(0) } };
 		PackResult r = packOverwriteRegions(regions, items);
 		check(r.placements.empty(), "a zero-size item should not be placed");
 		check(r.spilled.empty(), "a zero-size item should not be counted as spilled");
@@ -64,8 +67,8 @@ int main()
 
 	// Spill when a region is too small.
 	{
-		std::vector<PackRegion> regions = { { 0x1000, 0x1008, 0 } };
-		std::vector<PackItem> items = { { 4, 4, 0 }, { 100, 4, 0 } };
+		std::vector<PackRegion> regions = { { 0x1000, 0x1008, D(0) } };
+		std::vector<PackItem> items = { { 4, 4, D(0) }, { 100, 4, D(0) } };
 		PackResult r = packOverwriteRegions(regions, items);
 		check(r.placements.size() == 1, "only the item that fits should be placed");
 		check(r.spilled.size() == 1 && r.spilled[0] == 1, "the oversized item should spill");
@@ -77,10 +80,10 @@ int main()
 	// dropped, since ties in free space break toward region order.
 	{
 		std::vector<PackRegion> regions = {
-			{ 0x1000, 0x1004, 0 }, // 4 bytes free
-			{ 0x2000, 0x2004, 0 }, // 4 bytes free
+			{ 0x1000, 0x1004, D(0) }, // 4 bytes free
+			{ 0x2000, 0x2004, D(0) }, // 4 bytes free
 		};
-		std::vector<PackItem> items = { { 4, 4, 0 }, { 4, 4, 0 } };
+		std::vector<PackItem> items = { { 4, 4, D(0) }, { 4, 4, D(0) } };
 		PackResult r = packOverwriteRegions(regions, items);
 		check(r.spilled.empty(), "both small items should fit somewhere");
 		check(r.placements.size() == 2, "both items should be placed");
@@ -93,10 +96,10 @@ int main()
 	// up packed into the larger region rather than spread arbitrarily.
 	{
 		std::vector<PackRegion> regions = {
-			{ 0x1000, 0x1004, 0 }, // 4 bytes free
-			{ 0x2000, 0x2100, 0 }, // 256 bytes free
+			{ 0x1000, 0x1004, D(0) }, // 4 bytes free
+			{ 0x2000, 0x2100, D(0) }, // 256 bytes free
 		};
-		std::vector<PackItem> items = { { 4, 4, 0 }, { 4, 4, 0 } };
+		std::vector<PackItem> items = { { 4, 4, D(0) }, { 4, 4, D(0) } };
 		PackResult r = packOverwriteRegions(regions, items);
 		check(r.spilled.empty(), "both small items should fit somewhere");
 		check(r.placements.size() == 2, "both items should be placed");
@@ -106,8 +109,8 @@ int main()
 
 	// An item whose destination has no matching region spills entirely.
 	{
-		std::vector<PackRegion> regions = { { 0x1000, 0x2000, 0 } };
-		std::vector<PackItem> items = { { 4, 4, 1 } };
+		std::vector<PackRegion> regions = { { 0x1000, 0x2000, D(0) } };
+		std::vector<PackItem> items = { { 4, 4, D(1) } };
 		PackResult r = packOverwriteRegions(regions, items);
 		check(r.placements.empty(), "an item with no matching region should not be placed");
 		check(r.spilled.size() == 1, "an item with no matching region should spill");
@@ -117,8 +120,8 @@ int main()
 	// needs 8-byte alignment: the first placement must round up from the
 	// region start, not assume it is already 8-aligned.
 	{
-		std::vector<PackRegion> regions = { { 0x1004, 0x2000, 0 } };
-		std::vector<PackItem> items = { { 8, 8, 0 } };
+		std::vector<PackRegion> regions = { { 0x1004, 0x2000, D(0) } };
+		std::vector<PackItem> items = { { 8, 8, D(0) } };
 		PackResult r = packOverwriteRegions(regions, items);
 		check(r.placements.size() == 1, "the item should be placed");
 		check(r.placements[0].address == 0x1008, "placement should align up from an unaligned region start");
@@ -129,10 +132,10 @@ int main()
 	// have sorted first: higher alignment and greater size do not let a
 	// last-resort item cut ahead of a normal one.
 	{
-		std::vector<PackRegion> regions = { { 0x1000, 0x1100, 0 } };
+		std::vector<PackRegion> regions = { { 0x1000, 0x1100, D(0) } };
 		std::vector<PackItem> items = {
-			{ 4, 4, 0, /*lastResort=*/true },
-			{ 8, 8, 0, /*lastResort=*/false },
+			{ 4, 4, D(0), /*lastResort=*/true },
+			{ 8, 8, D(0), /*lastResort=*/false },
 		};
 		PackResult r = packOverwriteRegions(regions, items);
 		check(r.spilled.empty(), "both items should fit");
@@ -146,10 +149,10 @@ int main()
 	// wins the space and the last-resort item spills, even though it was
 	// enqueued first.
 	{
-		std::vector<PackRegion> regions = { { 0x1000, 0x1004, 0 } };
+		std::vector<PackRegion> regions = { { 0x1000, 0x1004, D(0) } };
 		std::vector<PackItem> items = {
-			{ 4, 4, 0, /*lastResort=*/true },
-			{ 4, 4, 0, /*lastResort=*/false },
+			{ 4, 4, D(0), /*lastResort=*/true },
+			{ 4, 4, D(0), /*lastResort=*/false },
 		};
 		PackResult r = packOverwriteRegions(regions, items);
 		check(r.placements.size() == 1 && r.placements[0].itemIndex == 1, "the normal item should take the space");
@@ -162,12 +165,12 @@ int main()
 	// free-space try order.
 	{
 		std::vector<PackRegion> regions = {
-			{ 0x1000, 0x1004, 0 }, // 4 bytes free
-			{ 0x2000, 0x2100, 0 }, // 256 bytes free
+			{ 0x1000, 0x1004, D(0) }, // 4 bytes free
+			{ 0x2000, 0x2100, D(0) }, // 256 bytes free
 		};
 		std::vector<PackItem> items = {
-			{ 4, 4, 0, /*lastResort=*/true },
-			{ 4, 4, 0, /*lastResort=*/false },
+			{ 4, 4, D(0), /*lastResort=*/true },
+			{ 4, 4, D(0), /*lastResort=*/false },
 		};
 		PackResult r = packOverwriteRegions(regions, items);
 		check(r.spilled.empty(), "both items should fit somewhere");
@@ -178,11 +181,11 @@ int main()
 	// Within the last-resort pass, ordering still follows descending
 	// alignment then descending size.
 	{
-		std::vector<PackRegion> regions = { { 0x2000, 0x3000, 0 } };
+		std::vector<PackRegion> regions = { { 0x2000, 0x3000, D(0) } };
 		std::vector<PackItem> items = {
-			{ 10, 4, 0, /*lastResort=*/true },
-			{ 20, 4, 0, /*lastResort=*/true },
-			{ 30, 8, 0, /*lastResort=*/true },
+			{ 10, 4, D(0), /*lastResort=*/true },
+			{ 20, 4, D(0), /*lastResort=*/true },
+			{ 30, 8, D(0), /*lastResort=*/true },
 		};
 		PackResult r = packOverwriteRegions(regions, items);
 		check(r.placements.size() == 3, "all three last-resort items should be placed");
@@ -194,8 +197,8 @@ int main()
 	// A region holding only last-resort items still reports the correct
 	// used size.
 	{
-		std::vector<PackRegion> regions = { { 0x1000, 0x1100, 0 } };
-		std::vector<PackItem> items = { { 12, 4, 0, /*lastResort=*/true } };
+		std::vector<PackRegion> regions = { { 0x1000, 0x1100, D(0) } };
+		std::vector<PackItem> items = { { 12, 4, D(0), /*lastResort=*/true } };
 		PackResult r = packOverwriteRegions(regions, items);
 		check(r.placements.size() == 1, "the last-resort item should be placed");
 		check(r.usedSize[0] == 12, "used size should equal the placed item's size");

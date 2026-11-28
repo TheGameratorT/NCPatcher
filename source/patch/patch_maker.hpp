@@ -65,7 +65,7 @@ private:
 	std::unique_ptr<DependencyResolver> m_dependencyResolver;
 
 	// Data managed by this coordinator
-	std::unordered_map<int, u32> m_newcodeAddrForDest;
+	std::unordered_map<Destination, u32> m_newcodeAddrForDest;
 	int m_arenalo;
 
 	struct GroupEntry
@@ -113,17 +113,17 @@ private:
 	{
 		const Elf32* elf;
 		const std::vector<std::unique_ptr<PatchInfo>>* patchInfo;
-		const std::unordered_map<int, std::unique_ptr<NewcodeInfo>>* newcodeInfoForDest;
-		const std::unordered_map<int, std::unique_ptr<AutogenDataInfo>>* autogenDataInfoForDest;
-		const std::unordered_map<int, u32>* newcodeAddrForDest;
+		const std::unordered_map<Destination, std::unique_ptr<NewcodeInfo>>* newcodeInfoForDest;
+		const std::unordered_map<Destination, std::unique_ptr<AutogenDataInfo>>* autogenDataInfoForDest;
+		const std::unordered_map<Destination, u32>* newcodeAddrForDest;
 		const void* sectionHeaderTable; // Elf32_Shdr*, but avoiding ELF include here
 		
 		PatchOperationContext(
 			const Elf32& elfRef,
 			const std::vector<std::unique_ptr<PatchInfo>>& patches,
-			const std::unordered_map<int, std::unique_ptr<NewcodeInfo>>& newcode,
-			const std::unordered_map<int, std::unique_ptr<AutogenDataInfo>>& autogen,
-			const std::unordered_map<int, u32>& newcodeAddr,
+			const std::unordered_map<Destination, std::unique_ptr<NewcodeInfo>>& newcode,
+			const std::unordered_map<Destination, std::unique_ptr<AutogenDataInfo>>& autogen,
+			const std::unordered_map<Destination, u32>& newcodeAddr,
 			const void* shTable
 		) : elf(&elfRef),
 			patchInfo(&patches),
@@ -167,15 +167,15 @@ private:
 	void applyNewcodeToDestinations(const PatchOperationContext& context);
 	
 	// Newcode destination handlers
-	void applyNewcodeToMainArm(int dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo, const PatchOperationContext& context);
-	void applyNewcodeToOverlay(int dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo, const PatchOperationContext& context);
+	void applyNewcodeToMainArm(Destination dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo, const PatchOperationContext& context);
+	void applyNewcodeToOverlay(Destination dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo, const PatchOperationContext& context);
 	
 	// Overlay operation handlers
-	void handleAppendModeOverlay(int dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo,
+	void handleAppendModeOverlay(Destination dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo,
 		const std::unique_ptr<AutogenDataInfo>* autogenInfo);
-	void handleReplaceModeOverlay(int dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo,
+	void handleReplaceModeOverlay(Destination dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo,
 		const std::unique_ptr<AutogenDataInfo>* autogenInfo);
-	void handleCreateModeOverlay(int dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo,
+	void handleCreateModeOverlay(Destination dest, const std::unique_ptr<NewcodeInfo>& newcodeInfo,
 		const std::unique_ptr<AutogenDataInfo>* autogenInfo);
 
 	// Helper methods
@@ -185,7 +185,7 @@ private:
 	
 	// Validation and error handling
 	void validateThumbInterworking(const std::unique_ptr<PatchInfo>& patch) const;
-	void validateOverlaySize(int dest, std::size_t totalSize, const BuildTarget::Region& region) const;
+	void validateOverlaySize(Destination dest, std::size_t totalSize, const BuildTarget::Region& region) const;
 	
 	// Helper method to wrap AsmGenerator calls with patch context
 	template<typename Func>

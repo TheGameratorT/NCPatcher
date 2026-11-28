@@ -256,7 +256,7 @@ void readDestination(RegionConfig& region, const cfg::Node& node)
 
 	if (dest == "main")
 	{
-		region.destination = -1;
+		region.destination = Destination::main();
 		return;
 	}
 
@@ -266,7 +266,7 @@ void readDestination(RegionConfig& region, const cfg::Node& node)
 		if (!digits.empty() && digits.find_first_not_of("0123456789") == std::string::npos)
 		{
 			try {
-				region.destination = std::stoi(digits);
+				region.destination = Destination::overlay(u32(std::stoi(digits)));
 				return;
 			} catch (const std::exception&) {}
 		}

@@ -687,7 +687,7 @@ static void testV2RuntimeRegions(const fs::path& root)
 
 	check(config.arm9.regions.size() == 4, "runtime regions are read alongside the others");
 	const RegionConfig& water = config.arm9.regions[2];
-	check(water.destination == RuntimeDestination, "rt: reads as a runtime destination");
+	check(water.destination.isRuntime(), "rt: reads as a runtime destination");
 	checkEqual(water.runtimeName, "water4C", "a runtime region keeps its name");
 	check(water.files == std::vector<std::string>({ "z_new/ncprt/water.ncrt" }),
 		"a scalar file becomes a one-entry list");

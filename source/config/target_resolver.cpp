@@ -10,8 +10,6 @@
 
 namespace fs = std::filesystem;
 
-static_assert(ncp::config::RuntimeDestination == BuildTarget::RuntimeDestination);
-
 namespace ncp::config {
 
 namespace {
@@ -162,7 +160,7 @@ void markRuntimeModule(BuildTarget::Region& region)
 void foldModuleSources(BuildTarget& out, const modules::TargetContribution& contribution,
                        const TargetConfig& target, const PathContext& paths)
 {
-	std::vector<int> missing;
+	std::vector<Destination> missing;
 
 	for (const auto& [destination, sources] : contribution.regionSources)
 	{
@@ -194,7 +192,7 @@ void foldModuleSources(BuildTarget& out, const modules::TargetContribution& cont
 		else
 		{
 			BuildTarget::Region created{};
-			created.destination = BuildTarget::RuntimeDestination;
+			created.destination = Destination::runtime();
 			created.mode = BuildTarget::Mode::Append;
 			created.runtimeName = name;
 			created.cFlags = out.cFlags;
@@ -221,10 +219,9 @@ void foldModuleSources(BuildTarget& out, const modules::TargetContribution& cont
 		std::ostringstream oss;
 		oss << "Modules put code in ";
 		bool first = true;
-		for (int destination : missing)
+		for (Destination destination : missing)
 		{
-			oss << (first ? "" : ", ")
-			    << OSTR(destination < 0 ? std::string("main") : "ov" + std::to_string(destination));
+			oss << (first ? "" : ", ") << OSTR(destination.name());
 			first = false;
 		}
 		oss << ", which the " << OSTR(target.name) << " target does not declare.";
@@ -264,7 +261,7 @@ void pruneEmptyRegions(BuildTarget& out, const TargetConfig& target,
 	std::vector<bool> fromCatalogs;
 	for (const RegionConfig& regionConfig : target.regions)
 	{
-		if (regionConfig.destination != RuntimeDestination)
+		if (!regionConfig.destination.isRuntime())
 			fromCatalogs.push_back(regionConfig.fromCatalog);
 	}
 
@@ -401,7 +398,7 @@ BuildTarget TargetResolver::resolve(const ProjectConfig& config, const TargetCon
 
 		region.sources = expandPatterns(regionConfig.sources.applyTo({}), paths.targetWorkDir, false, options.quiet);
 
-		if (region.destination == RuntimeDestination)
+		if (region.destination.isRuntime())
 		{
 			region.files = regionConfig.files;
 			for (const std::string& output : regionConfig.outputs)
@@ -417,7 +414,7 @@ BuildTarget TargetResolver::resolve(const ProjectConfig& config, const TargetCon
 			continue;
 		}
 
-		if (region.compress && region.destination < 0)
+		if (region.compress && !region.destination.isOverlay())
 		{
 			// Only overlays are compressible: the ARM9 binary's compression is
 			// described by ModuleParams and undone on load, and re-doing it
@@ -473,7 +470,7 @@ std::string TargetResolver::describe(const ProjectConfig& config, const BuildTar
 
 	for (const BuildTarget::Region& region : resolved.regions)
 	{
-		oss << "region " << region.destination
+		oss << "region " << region.destination.name()
 		    << " mode=" << int(region.mode)
 		    << " address=" << region.address
 		    << " maxsize=" << region.maxsize

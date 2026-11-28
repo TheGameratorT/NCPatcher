@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 
+#include "../config/destination.hpp"
 #include "../utils/types.hpp"
 #include "../core/compilation_unit.hpp"
 
@@ -28,13 +29,27 @@ enum class PatchOrigin {
 	Symver
 };
 
+// A patch names the binary it is written into by number: -1 for the ARM
+// binary, otherwise the overlay id. These convert between that and the
+// destination whose code lives in that binary. An autoload block is part of
+// the ARM binary.
+[[nodiscard]] inline Destination destinationOfBinary(int binary)
+{
+	return binary < 0 ? Destination::main() : Destination::overlay(u32(binary));
+}
+
+[[nodiscard]] inline int binaryOfDestination(Destination destination)
+{
+	return destination.isOverlay() ? int(destination.index()) : -1;
+}
+
 struct PatchInfo {
 	core::CompilationUnit* unit;
 	PatchType type;
 	PatchOrigin origin;
 	std::string symbol;
 	u32 srcAddress;
-	int srcAddressOv;
+	Destination srcDestination;   // where the patch's own code is placed
 	u32 destAddress;
 	int destAddressOv;
 	bool srcThumb;
@@ -83,7 +98,7 @@ struct OverwriteRegionInfo
     std::string name;
     u32 startAddress;
     u32 endAddress;
-    int destination;
+    Destination destination;
     std::vector<SectionInfo*> assignedSections;
     std::vector<PatchInfo*> sectionPatches;
     u32 usedSize;

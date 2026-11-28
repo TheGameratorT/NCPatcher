@@ -453,7 +453,7 @@ PatchMaker::RuntimeModuleLink PatchMaker::linkRuntimeModule(const BuildTarget::R
 		ModuleScope scope(*this, region);
 		applyEachPatch(context);
 
-		auto autogenIt = context.autogenDataInfoForDest->find(BuildTarget::RuntimeDestination);
+		auto autogenIt = context.autogenDataInfoForDest->find(Destination::runtime());
 		if (autogenIt != context.autogenDataInfoForDest->end())
 		{
 			const AutogenDataInfo& autogen = *autogenIt->second;

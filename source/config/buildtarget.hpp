@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "destination.hpp"
 #include "../utils/types.hpp"
 
 // One target, resolved: inheritance applied, variables expanded, globs matched,
@@ -32,13 +33,10 @@ public:
 		u32 endAddress;
 	};
 
-	// The destination of every runtime module region.
-	static constexpr int RuntimeDestination = -2;
-
 	struct Region
 	{
 		std::vector<std::filesystem::path> sources;
-		int destination;
+		Destination destination;
 		Mode mode;
 		bool compress;
 		u32 address;
@@ -82,8 +80,8 @@ public:
 	[[nodiscard]] bool hasOverwrites() const;
 
 	// Helper functions for region access
-	[[nodiscard]] const Region* getRegionByDestination(int destination) const;
-	[[nodiscard]] Region* getRegionByDestination(int destination);
+	[[nodiscard]] const Region* getRegionByDestination(Destination destination) const;
+	[[nodiscard]] Region* getRegionByDestination(Destination destination);
 	[[nodiscard]] const Region* getMainRegion() const;
 	[[nodiscard]] Region* getMainRegion();
 

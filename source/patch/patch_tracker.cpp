@@ -1,7 +1,9 @@
 #include "patch_tracker.hpp"
 
 #include <filesystem>
+#include <cctype>
 #include <iomanip>
+#include <optional>
 #include <sstream>
 
 #include "../system/log.hpp"
@@ -10,8 +12,18 @@
 #include "../utils/endian.hpp"
 #include "../formats/archive.hpp"
 #include "patch_name.hpp"
+#include "link_names.hpp"
 
 namespace ncp::patch {
+
+// "ARM", "OV12", "AL2": the label the verbose tables use.
+static std::string upperLinkName(Destination destination)
+{
+    std::string name = linkName(destination);
+    for (char& c : name)
+        c = char(std::toupper(static_cast<unsigned char>(c)));
+    return name;
+}
 
 PatchTracker::PatchTracker() = default;
 PatchTracker::~PatchTracker() = default;
@@ -184,11 +196,12 @@ std::unique_ptr<PatchInfo> PatchTracker::createPatchInfo(
 ) const
 {
     const BuildTarget::Region* region = unit->getTargetRegion();
-    int srcAddressOv = (parsedInfo.type == patch::PatchType::Over) ? parsedInfo.destAddressOv : region->destination;
+    const Destination srcDestination = (parsedInfo.type == patch::PatchType::Over)
+        ? destinationOfBinary(parsedInfo.destAddressOv) : region->destination;
 
     auto patchInfoEntry = std::make_unique<PatchInfo>();
     patchInfoEntry->srcAddress = symbolAddr; // we do not yet know it, only after linkage, but we need it to resolve symver
-    patchInfoEntry->srcAddressOv = srcAddressOv;
+    patchInfoEntry->srcDestination = srcDestination;
     patchInfoEntry->destAddress = (parsedInfo.destAddress & ~1);
     patchInfoEntry->destAddressOv = parsedInfo.destAddressOv;
     patchInfoEntry->type = parsedInfo.type;
@@ -207,7 +220,7 @@ std::unique_ptr<PatchInfo> PatchTracker::createPatchInfo(
 
 void PatchTracker::validatePatchForRegion(const ParsedPatchInfo& parsedInfo, std::string_view symbolName, core::CompilationUnit* unit) const
 {
-    const auto* targetRegion = m_target->getRegionByDestination(parsedInfo.destAddressOv);
+    const auto* targetRegion = m_target->getRegionByDestination(destinationOfBinary(parsedInfo.destAddressOv));
     if (targetRegion && targetRegion->mode != BuildTarget::Mode::Append)
     {
         std::ostringstream oss;
@@ -217,7 +230,7 @@ void PatchTracker::validatePatchForRegion(const ParsedPatchInfo& parsedInfo, std
     }
 }
 
-bool PatchTracker::isValidSectionForOverwrites(std::string_view sectionName, const Elf32_Shdr& section, int destination) const
+bool PatchTracker::isValidSectionForOverwrites(std::string_view sectionName, const Elf32_Shdr& section, Destination destination) const
 {
     bool ncpSectionSupportsOverrideRegion =
         sectionName.starts_with(".ncp_jump") ||
@@ -235,7 +248,7 @@ bool PatchTracker::isValidSectionForOverwrites(std::string_view sectionName, con
     // still deprioritized behind code and data by the packer (see
     // overwrite_packing.hpp) since overwrite bytes save both ROM and RAM for
     // code but only RAM for bss.
-    bool isOverlayBss = destination != -1 && sectionName.starts_with(".bss");
+    bool isOverlayBss = destination.isOverlay() && sectionName.starts_with(".bss");
 
     if ((sectionName.starts_with(".ncp_") && !ncpSectionSupportsOverrideRegion) ||
         sectionName.starts_with(".rel") ||
@@ -369,7 +382,7 @@ void PatchTracker::collectOverwriteCandidateSections(const Elf32& elf, const Elf
                                                         const Elf32_Shdr* sh_tbl, const char* str_tbl,
                                                         core::CompilationUnit* unit)
 {
-    int destination = unit->getTargetRegion()->destination;
+    const Destination destination = unit->getTargetRegion()->destination;
 
     Elf32::forEachSection(eh, sh_tbl, str_tbl,
     [&](std::size_t sectionIdx, const Elf32_Shdr& section, std::string_view sectionName){
@@ -600,22 +613,21 @@ void PatchTracker::finalizePatchesWithElfData(const Elf32& elf)
         }
         if (symbolName.starts_with("ncp_autogendata"))
         {
-            int srcAddrOv = -1;
-            if (symbolName.substr(15) == "_rt")
-                srcAddrOv = BuildTarget::RuntimeDestination;
-            else if (symbolName.length() != 15 && symbolName.substr(15).starts_with("_ov"))
+            std::optional<Destination> srcDestination = Destination::main();
+            if (symbolName.length() != 15)
             {
-                try {
-                    srcAddrOv = std::stoi(std::string(symbolName.substr(18)));
-                } catch (std::exception& e) {
-                    Log::out << OWARN << "Found invalid overlay parsing ncp_autogendata symbol: " << symbolName << std::endl;
+                srcDestination = symbolName[15] == '_'
+                    ? parseLinkName(symbolName.substr(16)) : std::nullopt;
+                if (!srcDestination)
+                {
+                    Log::out << OWARN << "Found an ncp_autogendata symbol naming no destination: " << symbolName << std::endl;
                     return false;
                 }
             }
             auto info = std::make_unique<AutogenDataInfo>();
             info->address = symbol.st_value;
             info->curAddress = symbol.st_value;
-            m_autogenDataInfoForDest.emplace(srcAddrOv, std::move(info));
+            m_autogenDataInfoForDest.emplace(*srcDestination, std::move(info));
         }
         return false;
     });
@@ -688,7 +700,7 @@ void PatchTracker::finalizePatchesWithElfData(const Elf32& elf)
             Log::out <<
                 ANSI_CYAN << std::setw(10) << Util::intToAddr(p->srcAddress, 8) << "*";
             Log::out << ANSI_RESET " " <<
-                ANSI_YELLOW << std::setw(11) << std::dec << p->srcAddressOv << ANSI_RESET "  " <<
+                ANSI_YELLOW << std::setw(11) << linkName(p->srcDestination) << ANSI_RESET "  " <<
                 ANSI_BLUE << std::setw(8) << Util::intToAddr(p->destAddress, 8) << ANSI_RESET "  " <<
                 ANSI_YELLOW << std::setw(11) << std::dec << p->destAddressOv << ANSI_RESET "  " <<
                 ANSI_MAGENTA << std::setw(10) << toString(p->type) << ANSI_RESET "  " <<
@@ -751,7 +763,7 @@ void PatchTracker::fetchNewcodeInfo(const Elf32& elf, const Elf32_Ehdr& eh, cons
 {
     Elf32::forEachSection(eh, sh_tbl, str_tbl,
     [&](std::size_t sectionIdx, const Elf32_Shdr& section, std::string_view sectionName){
-        auto insertSection = [&](int dest, bool isBss){
+        auto insertSection = [&](Destination dest, bool isBss){
             auto& newcodeInfo = m_newcodeInfoForDest[dest];
             if (newcodeInfo == nullptr)
                 newcodeInfo = std::make_unique<NewcodeInfo>();
@@ -761,19 +773,18 @@ void PatchTracker::fetchNewcodeInfo(const Elf32& elf, const Elf32_Ehdr& eh, cons
             (isBss ? newcodeInfo->bssAlign : newcodeInfo->binAlign) = section.sh_addralign;
         };
 
-        if (sectionName.starts_with(".arm"))
-        {
-            insertSection(-1, sectionName.substr(5) == "bss");
-        }
-        else if (sectionName.starts_with(".ov") && !sectionName.starts_with(".overwrite"))
-        {
-            std::size_t pos = sectionName.find('.', 3);
-            if (pos != std::string::npos)
-            {
-                int dest = std::stoi(std::string(sectionName.substr(3, pos - 3)));
-                insertSection(dest, sectionName.substr(pos + 1) == "bss");
-            }
-        }
+        // The output sections of a destination are ".<link name>.text" and
+        // ".<link name>.bss"; anything else is not new code.
+        if (!sectionName.starts_with('.'))
+            return false;
+        const std::size_t pos = sectionName.find('.', 1);
+        if (pos == std::string_view::npos)
+            return false;
+        const std::string_view kind = sectionName.substr(pos + 1);
+        if (kind != "text" && kind != "bss")
+            return false;
+        if (const std::optional<Destination> dest = parseLinkName(sectionName.substr(1, pos - 1)))
+            insertSection(*dest, kind == "bss");
         return false;
     });
 
@@ -786,7 +797,7 @@ void PatchTracker::fetchNewcodeInfo(const Elf32& elf, const Elf32_Ehdr& eh, cons
         for (const auto& [dest, newcodeInfo] : m_newcodeInfoForDest)
         {
             Log::out <<
-                ANSI_YELLOW << std::setw(8) << std::left << (dest == -1 ? "ARM" : ("OV" + std::to_string(dest))) << ANSI_RESET << std::right <<
+                ANSI_YELLOW << std::setw(8) << std::left << upperLinkName(dest) << ANSI_RESET << std::right <<
                 ANSI_CYAN << std::setw(9) << std::dec << newcodeInfo->binSize << ANSI_RESET "    " <<
                 ANSI_CYAN << std::setw(8) << std::dec << newcodeInfo->bssSize << ANSI_RESET << std::endl;
         }
@@ -819,7 +830,7 @@ void PatchTracker::printObjectPatchInfo(const std::vector<PatchInfo*>& objPatchI
 		for (auto& patch : objPatchInfo)
 		{
 			Log::out <<
-				ANSI_YELLOW << std::setw(11) << std::dec << patch->srcAddressOv << ANSI_RESET "  " <<
+				ANSI_YELLOW << std::setw(11) << linkName(patch->srcDestination) << ANSI_RESET "  " <<
 				ANSI_BLUE << std::setw(8) << Util::intToAddr(patch->destAddress, 8) << ANSI_RESET "  " <<
 				ANSI_YELLOW << std::setw(11) << std::dec << patch->destAddressOv << ANSI_RESET "  " <<
 				ANSI_MAGENTA << std::setw(10) << toString(patch->type) << ANSI_RESET "  " <<

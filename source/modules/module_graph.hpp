@@ -116,9 +116,9 @@ struct TargetContribution
 
 	std::vector<ResolvedDefine> defines;
 
-	// Region destination (-1 for the main binary, otherwise the overlay id)
-	// to the sources that land in it. Ordered, so region creation is too.
-	std::map<int, std::vector<std::filesystem::path>> regionSources;
+	// Region destination to the sources that land in it. Ordered, so region
+	// creation is too.
+	std::map<Destination, std::vector<std::filesystem::path>> regionSources;
 
 	// By runtime module name. Only names some enabled code lands in are here.
 	std::map<std::string, RuntimeContribution> runtime;

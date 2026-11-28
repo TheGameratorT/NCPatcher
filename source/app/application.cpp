@@ -1256,7 +1256,7 @@ std::vector<config::FileConfig> Application::resolveNitroFiles(rom::RomAccessor&
 		std::vector<std::pair<std::string, std::vector<std::string>>> runtimeFiles;
 		for (const config::RegionConfig& region : target.regions)
 		{
-			if (region.destination == config::RuntimeDestination)
+			if (region.destination.isRuntime())
 				runtimeFiles.emplace_back(region.runtimeName, region.files);
 		}
 		if (!m_modules.empty())
@@ -1266,7 +1266,7 @@ std::vector<config::FileConfig> Application::resolveNitroFiles(rom::RomAccessor&
 				const config::RegionConfig* declared = nullptr;
 				for (const config::RegionConfig& region : target.regions)
 				{
-					if (region.destination == config::RuntimeDestination && region.runtimeName == name)
+					if (region.destination.isRuntime() && region.runtimeName == name)
 						declared = &region;
 				}
 

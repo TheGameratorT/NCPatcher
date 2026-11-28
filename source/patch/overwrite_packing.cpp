@@ -1,7 +1,7 @@
 #include "overwrite_packing.hpp"
 
 #include <algorithm>
-#include <unordered_map>
+#include <map>
 
 #include "../rom/layout.hpp"
 
@@ -17,7 +17,7 @@ PackResult packOverwriteRegions(
 	result.spilledBytes = 0;
 
 	// Group region indices by destination.
-	std::unordered_map<int, std::vector<std::size_t>> regionsByDest;
+	std::map<Destination, std::vector<std::size_t>> regionsByDest;
 	for (std::size_t r = 0; r < regions.size(); r++)
 		regionsByDest[regions[r].destination].push_back(r);
 
@@ -35,7 +35,7 @@ PackResult packOverwriteRegions(
 
 	// Group candidate item indices by destination, skipping anything that did
 	// not survive linking (size == 0).
-	std::unordered_map<int, std::vector<std::size_t>> itemsByDest;
+	std::map<Destination, std::vector<std::size_t>> itemsByDest;
 	for (std::size_t i = 0; i < items.size(); i++)
 	{
 		if (items[i].size == 0)

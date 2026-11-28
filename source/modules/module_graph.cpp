@@ -8,7 +8,7 @@ void TargetContribution::addSource(const TargetRef& target, const std::filesyste
 {
 	std::vector<std::filesystem::path>& list = target.isRuntime()
 		? runtime[target.runtime].sources
-		: regionSources[target.overlay];
+		: regionSources[target.destination];
 	if (std::find(list.begin(), list.end(), path) == list.end())
 		list.push_back(path);
 }

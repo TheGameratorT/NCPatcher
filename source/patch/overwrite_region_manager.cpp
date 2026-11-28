@@ -28,10 +28,10 @@ void OverwriteRegionManager::setupOverwriteRegions()
         {
             std::string name = "overwrite_";
             name += Util::intToAddr(int(overwrite.startAddress), 8, false);
-            if (region.destination != -1)
+            if (region.destination.isOverlay())
             {
                 name += "_ov";
-                name += std::to_string(region.destination);
+                name += std::to_string(region.destination.index());
             }
 
             auto overwriteRegion = std::make_unique<OverwriteRegionInfo>();
@@ -231,7 +231,7 @@ void OverwriteRegionManager::checkForConflictsWithPatches(const std::vector<std:
         for (const auto& overwrite : m_overwriteRegions)
         {
             // Check if patch targets the same destination as the overwrite region
-            if (patch->destAddressOv == overwrite->destination)
+            if (patch->destAddressOv == binaryOfDestination(overwrite->destination))
             {
                 u32 patchEnd = patch->destAddress + patch->getOverwriteAmount();
                 

@@ -148,9 +148,9 @@ void writeContribution(Json::Writer& writer, const TargetContribution& contribut
 	for (const auto& [destination, sources] : contribution.regionSources)
 	{
 		writer.beginObject();
-		writer.field("dest", destination < 0 ? std::string("main") : "ov" + std::to_string(destination));
-		if (destination >= 0)
-			writer.field("overlay", destination);
+		writer.field("dest", destination.name());
+		if (destination.isOverlay())
+			writer.field("overlay", destination.index());
 		writer.key("sources");
 		writePaths(writer, sources);
 		writer.endObject();
@@ -275,8 +275,8 @@ void writeDump(std::ostream& out, const ModuleGraph& graph)
 			{
 				writer.beginObject();
 				writer.field("proc", component.target.arm9 ? "arm9" : "arm7");
-				if (component.target.overlay >= 0)
-					writer.field("overlay", component.target.overlay);
+				if (component.target.destination.isOverlay())
+					writer.field("overlay", component.target.destination.index());
 				else
 					{ writer.key("overlay"); writer.null(); }
 				if (component.target.isRuntime())

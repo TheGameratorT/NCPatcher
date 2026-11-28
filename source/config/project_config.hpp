@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "destination.hpp"
 #include "node.hpp"
 #include "../utils/types.hpp"
 
@@ -161,19 +162,14 @@ struct Overwrite
 	u32 endAddress = 0;
 };
 
-// The destination of a region that links into a runtime module rather than
-// into the binary or an overlay.
-constexpr int RuntimeDestination = -2;
-
 struct RegionConfig
 {
 	// As written ("main", "ovNN" or "rt:<name>"), kept for diagnostics that
 	// should echo the user's own spelling.
 	std::string dest;
 
-	// Parsed: -1 for main, RuntimeDestination for a runtime module, otherwise
-	// the overlay id.
-	int destination = -1;
+	// Parsed. A runtime module's name is in runtimeName.
+	Destination destination;
 
 	// The module name of an `rt:<name>` region, empty for any other region.
 	std::string runtimeName;

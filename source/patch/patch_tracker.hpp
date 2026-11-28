@@ -38,8 +38,8 @@ public:
     const std::vector<std::unique_ptr<PatchInfo>>& getPatchInfo() const { return m_patchInfo; }
     const std::vector<std::string>& getExternSymbols() const { return m_externSymbols; }
     std::vector<std::unique_ptr<SectionInfo>>& getOverwriteCandidateSections() { return m_overwriteCandidateSections; }
-    const std::unordered_map<int, std::unique_ptr<NewcodeInfo>>& getNewcodeInfoForDest() const { return m_newcodeInfoForDest; }
-    const std::unordered_map<int, std::unique_ptr<AutogenDataInfo>>& getAutogenDataInfoForDest() const { return m_autogenDataInfoForDest; }
+    const std::unordered_map<Destination, std::unique_ptr<NewcodeInfo>>& getNewcodeInfoForDest() const { return m_newcodeInfoForDest; }
+    const std::unordered_map<Destination, std::unique_ptr<AutogenDataInfo>>& getAutogenDataInfoForDest() const { return m_autogenDataInfoForDest; }
 
 private:
     struct ParsedPatchInfo {
@@ -64,8 +64,8 @@ private:
     std::vector<std::unique_ptr<PatchInfo>> m_patchInfo;
     std::vector<std::string> m_externSymbols;
     std::vector<std::unique_ptr<SectionInfo>> m_overwriteCandidateSections;
-    std::unordered_map<int, std::unique_ptr<NewcodeInfo>> m_newcodeInfoForDest;
-    std::unordered_map<int, std::unique_ptr<AutogenDataInfo>> m_autogenDataInfoForDest;
+    std::unordered_map<Destination, std::unique_ptr<NewcodeInfo>> m_newcodeInfoForDest;
+    std::unordered_map<Destination, std::unique_ptr<AutogenDataInfo>> m_autogenDataInfoForDest;
 
     // Patch parsing helpers
     ParsedPatchInfo parsePatchName(std::string_view labelName, PatchNameForm form) const;
@@ -84,7 +84,7 @@ private:
 
     // Validation helpers
     void validatePatchForRegion(const ParsedPatchInfo& parsedInfo, std::string_view symbolName, core::CompilationUnit* unit) const;
-    bool isValidSectionForOverwrites(std::string_view sectionName, const Elf32_Shdr& section, int destination) const;
+    bool isValidSectionForOverwrites(std::string_view sectionName, const Elf32_Shdr& section, Destination destination) const;
 
     // Symbol and section processing
     void processObjectFile(core::CompilationUnit* unit);

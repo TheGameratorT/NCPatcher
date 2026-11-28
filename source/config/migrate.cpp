@@ -769,7 +769,7 @@ void compareTargets(Comparison& comparison, const BuildTarget& before, const Bui
 	{
 		const BuildTarget::Region& a = before.regions[i];
 		const BuildTarget::Region& b = after.regions[i];
-		const std::string where = name + ": region " + std::to_string(a.destination);
+		const std::string where = name + ": region " + a.destination.name();
 
 		comparison.checkEqual(a.destination, b.destination, where + " destination");
 		comparison.checkEqual(int(a.mode), int(b.mode), where + " mode");

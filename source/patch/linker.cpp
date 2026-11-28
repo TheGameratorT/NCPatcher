@@ -1,4 +1,5 @@
 #include "linker.hpp"
+#include "link_names.hpp"
 
 #include <fstream>
 #include <sstream>
@@ -27,7 +28,7 @@ void Linker::initialize(
     const BuildTarget& target,
     const ncp::Context& ctx,
     core::CompilationUnitManager& compilationUnitMgr,
-    const std::unordered_map<int, u32>& newcodeAddrForDest
+    const std::unordered_map<Destination, u32>& newcodeAddrForDest
 )
 {
     m_target = &target;
@@ -89,15 +90,6 @@ void Linker::writeLinkerScript(
         o += "))\n";
     };
 
-    // Same naming scheme used for region memory entries below: "arm" for the
-    // main binary, "ov<N>" for an overlay.
-    auto destMemoryName = [](int dest) {
-        std::string memName; memName.reserve(8);
-        if (dest == -1) memName = "arm";
-        else { memName = "ov"; memName += std::to_string(dest); }
-        return memName;
-    };
-
     // Every path written into the linker script is relative to the project dir,
     // because that is the directory the linker itself is run from below.
     std::filesystem::path symbolsFile;
@@ -123,7 +115,7 @@ void Linker::writeLinkerScript(
     // be linked (and thus measured) in one pass. The origin reuses the real
     // first region's start address to keep codegen realistic; the length is
     // generous since nothing here is meant to fit anywhere.
-    std::map<int, u32> measureOriginForDest;
+    std::map<Destination, u32> measureOriginForDest;
     if (mode == ScriptMode::Measurement)
     {
         for (const auto& overwrite : overwriteRegions)
@@ -131,18 +123,22 @@ void Linker::writeLinkerScript(
 
         for (auto& [dest, origin] : measureOriginForDest)
         {
-            std::string memName = "measure_" + destMemoryName(dest);
+            std::string memName = "measure_" + linkName(dest);
             memoryEntries.emplace_back(new LDSMemoryEntry{ std::move(memName), origin, 0x400000 });
         }
     }
 
     std::vector<std::unique_ptr<LDSRegionEntry>> regionEntries;
 
-    // Overlays must come before arm section
+    // The main region goes last: its sections take every input section no
+    // region before it claimed by object, so a region placed after it would
+    // find its objects already taken.
     std::vector<const BuildTarget::Region*> orderedRegions(m_target->regions.size());
     for (std::size_t i = 0; i < m_target->regions.size(); i++)
         orderedRegions[i] = &m_target->regions[i];
     std::sort(orderedRegions.begin(), orderedRegions.end(), [](const BuildTarget::Region* a, const BuildTarget::Region* b){
+        if (a->destination.isMain() != b->destination.isMain())
+            return b->destination.isMain();
         return a->destination > b->destination;
     });
 
@@ -150,19 +146,9 @@ void Linker::writeLinkerScript(
     {
         LDSMemoryEntry* memEntry;
 
-        int dest = region->destination;
-        u32 newcodeAddr = m_newcodeAddrForDest->at(dest);
-        if (dest == -1)
-        {
-            memEntry = new LDSMemoryEntry{ "arm", newcodeAddr, region->maxsize };
-        }
-        else
-        {
-            std::string memName; memName.reserve(8);
-            memName += "ov";
-            memName += std::to_string(dest);
-            memEntry = new LDSMemoryEntry{ std::move(memName), newcodeAddr, region->maxsize };
-        }
+        const Destination dest = region->destination;
+        const u32 newcodeAddr = m_newcodeAddrForDest->at(dest);
+        memEntry = new LDSMemoryEntry{ linkName(dest), newcodeAddr, region->maxsize };
 
         memoryEntries.emplace_back(memEntry);
         regionEntries.emplace_back(new LDSRegionEntry{ dest, memEntry, region, 0 });
@@ -191,7 +177,8 @@ void Linker::writeLinkerScript(
         {
             // The payload of a grouped over is copied from the main binary
             // when the group is applied, so it links there like code.
-            int patchDest = info->type == PatchType::Over ? -1 : info->unit->getTargetRegion()->destination;
+            const Destination patchDest = info->type == PatchType::Over
+                ? Destination::main() : info->unit->getTargetRegion()->destination;
 
             for (auto& ldsRegion : regionEntries)
             {
@@ -372,7 +359,7 @@ void Linker::writeLinkerScript(
 		for (auto& [dest, origin] : measureOriginForDest)
 		{
 			o += "\t.measure_";
-			o += destMemoryName(dest);
+			o += linkName(dest);
 			o += " : ALIGN(4) {\n";
 
 			for (std::size_t idx = 0; idx < candidateSections->size(); idx++)
@@ -417,7 +404,7 @@ void Linker::writeLinkerScript(
 			}
 
 			o += "\t} > measure_";
-			o += destMemoryName(dest);
+			o += linkName(dest);
 			o += " AT > bin\n\n";
 		}
 	}
@@ -434,7 +421,7 @@ void Linker::writeLinkerScript(
             addSectionPatchInclude(o, p);
         }
         
-        if (s->dest == -1)
+        if (s->dest.isMain())
         {
             o += "\t\t* (.text)\n"
                  "\t\t* (.rodata)\n"
@@ -509,7 +496,7 @@ void Linker::writeLinkerScript(
              "\n\t.";
         o += s->memory->name;
         o += ".bss : ALIGN(4) {\n";
-        if (s->dest == -1)
+        if (s->dest.isMain())
         {
             o += "\t\t* (.bss)\n"
                  "\t\t* (.bss.*)\n";

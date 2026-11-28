@@ -24,7 +24,7 @@ struct LDSMemoryEntry
 
 struct LDSRegionEntry
 {
-    int dest;
+    Destination dest;
     LDSMemoryEntry* memory;
     const BuildTarget::Region* region;
     std::size_t autogenDataSize;
@@ -47,7 +47,7 @@ public:
         const BuildTarget& target,
         const ncp::Context& ctx,
         core::CompilationUnitManager& compilationUnitMgr,
-        const std::unordered_map<int, u32>& newcodeAddrForDest
+        const std::unordered_map<Destination, u32>& newcodeAddrForDest
     );
 
     void createLinkerScript(
@@ -110,7 +110,7 @@ private:
     const ncp::Context* m_ctx;
     const ncp::PathContext* m_paths;
     core::CompilationUnitManager* m_compilationUnitMgr;
-    const std::unordered_map<int, u32>* m_newcodeAddrForDest;
+    const std::unordered_map<Destination, u32>* m_newcodeAddrForDest;
 
     std::filesystem::path m_ldscriptPath;
     std::filesystem::path m_elfPath;
